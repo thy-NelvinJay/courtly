@@ -1,9 +1,8 @@
 import { cookies } from "next/headers";
 import { Suspense } from "react";
-import { DEMO_PLAYER_ID } from "@/lib/core";
 import { courtly, requireViewer } from "@/lib/courtly";
 import { DeviceLocation } from "./device-location";
-import { LOCATION_COOKIE } from "./location-cookie";
+import { fromLocationCookie, LOCATION_COOKIE } from "./location-cookie";
 
 export default function CourtsPage() {
   return (
@@ -20,13 +19,14 @@ const formatDistance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m /
 
 async function CourtList() {
   const viewer = await requireViewer();
-  const near = (await cookies()).get(LOCATION_COOKIE)?.value;
-  const [lat, lng] = (near ?? "").split(",").map(Number);
-  const courts = await courtly((c) => c.courtsOverview(viewer, near ? { lat, lng } : undefined));
+  const locationCookie = (await cookies()).get(LOCATION_COOKIE)?.value;
+  const { courts, usesDeviceLocation } = await courtly((c) =>
+    c.courtsOverview(viewer, fromLocationCookie(locationCookie)),
+  );
   if (courts.length === 0) return <p className="text-muted-foreground">No Courts yet.</p>;
   return (
     <>
-      {viewer.id !== DEMO_PLAYER_ID && <DeviceLocation current={near} />}
+      {usesDeviceLocation && <DeviceLocation current={locationCookie} />}
       <ul className="divide-y rounded-lg border">
         {courts.map((court) => (
           <li key={court.id} className="p-3">

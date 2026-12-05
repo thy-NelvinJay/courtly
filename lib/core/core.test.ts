@@ -18,7 +18,10 @@ describe("Nearby list", () => {
     const { core } = setup();
     await core.seed(CSV);
 
-    expect(await core.courtsOverview(viewer)).toEqual([
+    const { courts, usesDeviceLocation } = await core.courtsOverview(viewer);
+
+    expect(usesDeviceLocation).toBe(true);
+    expect(courts).toEqual([
       {
         id: "alijis-covered-court",
         name: "Alijis Covered Court",
@@ -50,7 +53,7 @@ describe("Nearby list", () => {
     // 0.01° of latitude north of USLS Coliseum: 6371 km × π/180 × 0.01 ≈ 1112 m
     const location = { lat: 10.68866, lng: 122.96133 };
 
-    const courts = await core.courtsOverview(viewer, location);
+    const { courts } = await core.courtsOverview(viewer, location);
 
     expect(courts.map((c) => c.name)).toEqual(["USLS Coliseum", "Alijis Covered Court"]);
     expect(courts[0].distance).toBeCloseTo(1112, 0);
@@ -62,7 +65,7 @@ describe("Nearby list", () => {
     await core.seed(CSV);
 
     for (const location of [{ lat: Number.NaN, lng: 122.9 }, { lat: 10.6, lng: 200 }]) {
-      const courts = await core.courtsOverview(viewer, location);
+      const { courts } = await core.courtsOverview(viewer, location);
       expect(courts.map((c) => [c.name, c.distance])).toEqual([
         ["Alijis Covered Court", null],
         ["USLS Coliseum", null],
@@ -76,8 +79,9 @@ describe("Nearby list", () => {
     const demo = { id: DEMO_PLAYER_ID, name: "Demo Player" };
     const nextToAlijis = { lat: 10.63671, lng: 122.95036 };
 
-    const courts = await core.courtsOverview(demo, nextToAlijis);
+    const { courts, usesDeviceLocation } = await core.courtsOverview(demo, nextToAlijis);
 
+    expect(usesDeviceLocation).toBe(false);
     expect(courts.map((c) => c.name)).toEqual(["Estefania Covered Court", "USLS Coliseum", "Alijis Covered Court"]);
     expect(courts[0].distance).toBe(0);
   });
@@ -89,7 +93,7 @@ describe("Seeding", () => {
     await core.seed(CSV);
     await core.seed(CSV);
 
-    expect(await core.courtsOverview(viewer)).toHaveLength(2);
+    expect((await core.courtsOverview(viewer)).courts).toHaveLength(2);
   });
 
   it("rejects an invalid Court row and names its line", async () => {
@@ -97,7 +101,10 @@ describe("Seeding", () => {
     const bad = CSV + `"Nowhere Court","Somewhere","north","122.9",2,true,Asia/Manila\n`;
 
     await expect(core.seed(bad)).rejects.toThrow("line 4");
-    expect(await core.courtsOverview(viewer)).toEqual([]);
+    const { courts, usesDeviceLocation } = await core.courtsOverview(viewer);
+
+    expect(usesDeviceLocation).toBe(true);
+    expect(courts).toEqual([]);
   });
 });
 

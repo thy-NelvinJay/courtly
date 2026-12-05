@@ -42,7 +42,7 @@ const DB = "courtly";
 export const DEMO_PLAYER_ID = "demo-player";
 const DEMO_NAME = "Demo Player";
 /** The Demo Player's fake location: a seeded Court they have not visited (ticket 11). */
-export const DEMO_COURT_ID = "estefania-covered-court";
+const DEMO_COURT_ID = "estefania-covered-court";
 
 /** False for NaN and out-of-range coordinates. */
 const onEarth = ({ lat, lng }: Location) => Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -166,7 +166,11 @@ export function createCore(deps: Deps) {
     },
 
     /** Courts nearest first. The Demo Player is always at the demo Court, so the demo makes sense anywhere. */
-    async courtsOverview(viewer: Viewer, location?: Location): Promise<NearbyCourt[]> {
+    // `usesDeviceLocation` tells the page whether to ask the browser for GPS.
+    async courtsOverview(
+      viewer: Viewer,
+      location?: Location,
+    ): Promise<{ courts: NearbyCourt[]; usesDeviceLocation: boolean }> {
       const { rows } = await tablesDB.listRows({
         databaseId: DB,
         tableId: "courts",
@@ -182,12 +186,15 @@ export function createCore(deps: Deps) {
         indoor: r.indoor,
         timeZone: r.timeZone,
       }));
-      const from = viewer.id === DEMO_PLAYER_ID ? courts.find((c) => c.id === DEMO_COURT_ID) : location;
+      const demo = viewer.id === DEMO_PLAYER_ID;
+      const from = demo ? courts.find((c) => c.id === DEMO_COURT_ID) : location;
+      if (demo && !from) deps.log(`Demo Court "${DEMO_COURT_ID}" is not seeded; listing Courts by name`);
       // Appwrite has no distance sort, so sort here; without a location keep name order.
-      if (!from || !onEarth(from)) return courts.map((c) => ({ ...c, distance: null }));
-      return courts
-        .map((c) => ({ ...c, distance: metresBetween(from, c) }))
-        .sort((a, b) => a.distance - b.distance);
+      const nearby: NearbyCourt[] =
+        from && onEarth(from)
+          ? courts.map((c) => ({ ...c, distance: metresBetween(from, c) })).sort((a, b) => a.distance - b.distance)
+          : courts.map((c) => ({ ...c, distance: null }));
+      return { courts: nearby, usesDeviceLocation: !demo };
     },
   };
 }

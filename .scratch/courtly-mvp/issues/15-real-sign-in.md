@@ -12,3 +12,4 @@
 - [ ] Sign out deletes the current session and returns to the landing page (works for the Demo Player too)
 - [ ] Works on localhost and production; preview deploys show only "Try demo"
 - [ ] Core tests cover `ensurePlayer` (first time vs returning)
+- [ ] Hand-check ticket 16's real-Player location path at phone width: permission prompt, "Finding your location…", list re-sorted by distance after allowing, the "Location is off" hint after denying
