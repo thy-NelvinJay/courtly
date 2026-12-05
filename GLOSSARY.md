@@ -1,0 +1,41 @@
+# Courtly
+
+A social platform for pickup basketball players: find a **Court**, see who's there and what **Pickup Game** is on, and join.
+
+## Language
+
+**Player**:
+A signed-in person using Courtly.
+_Avoid_: User, member, account
+
+**Court**:
+A single basketball location with one address (a park or gym); hoop count and indoor/outdoor are attributes of it, not separate Courts.
+_Avoid_: Venue, location, hoop
+
+**Check-in**:
+A **Player**'s claim to be physically present at a **Court** right now; verified by proximity and ending by manual check-out or automatic expiry.
+_Avoid_: Visit, presence
+
+**Pickup Game**:
+A scheduled game at a **Court** with a start time, max player count and optional skill level, created by its **Host**. No teams, no scores.
+_Avoid_: Game, run, match, event
+
+**Demo Player**:
+A shared, pre-seeded **Player** that portfolio visitors use without signing up; exempt from **Check-in** proximity.
+_Avoid_: Guest, test user
+
+**Host**:
+The **Player** who created a **Pickup Game** and may cancel it.
+_Avoid_: Organizer, owner
+
+**Join**:
+A **Player**'s commitment to attend a **Pickup Game**, taking one of its spots.
+_Avoid_: Signup, registration
+
+**Activity**:
+A feed entry recording a **Check-in**, a **Pickup Game** created or joined, or an **Achievement** earned, visible to all **Players**.
+_Avoid_: Post, event, update
+
+**Achievement**:
+A fixed, app-defined milestone automatically awarded to a **Player** from their **Check-ins** and **Joins**.
+_Avoid_: Badge, trophy, award
