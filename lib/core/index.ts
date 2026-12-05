@@ -56,11 +56,13 @@ export type Location = { lat: number; lng: number };
 export type Reading = Location & { accuracy: number };
 
 /**
- * A Court with its distance in metres from the Player (null when their location is unknown),
- * how many Players are here now, avatars for those not hiding their Check-ins (and the viewer),
- * and whether the viewer is Checked in here.
+ * Who's at a Court now, as one Player sees it: `hereNow` counts everyone; Players hiding their
+ * Check-ins are left out of `named` (except to themselves) and counted in `hidden`.
  */
-export type NearbyCourt = Court & { distance: number | null; hereNow: number; avatars: Player[]; checkedIn: boolean };
+export type HereNow = { hereNow: number; named: Player[]; hidden: number; checkedIn: boolean };
+
+/** A Court with its distance in metres from the Player, or null when their location is unknown. */
+export type NearbyCourt = Court & HereNow & { distance: number | null };
 
 const DB = "courtly";
 export const DEMO_PLAYER_ID = "demo-player";
@@ -190,6 +192,53 @@ export function createCore(deps: Deps) {
       await tablesDB.updateRow({ databaseId: DB, tableId: "checkIns", rowId: $id, data: { endsAt: now.toISOString() } });
   }
 
+  const toCourt = (r: Models.DefaultRow): Court => ({
+    id: r.$id,
+    name: r.name,
+    address: r.address,
+    lat: r.location[1], // Appwrite points are [longitude, latitude]
+    lng: r.location[0],
+    hoops: r.hoops,
+    indoor: r.indoor,
+    timeZone: r.timeZone,
+  });
+
+  /** The Court, or null for an unknown ID (404) or a malformed one from a hand-made request (400). */
+  async function findCourt(courtId: string): Promise<Court | null> {
+    return tablesDB.getRow({ databaseId: DB, tableId: "courts", rowId: courtId }).then(toCourt, (e) => {
+      if (errorCode(e) === 404 || errorCode(e) === 400) return null;
+      throw e;
+    });
+  }
+
+  /** Who's here now at each Court (or only at `courtId`), as `viewer` sees it. */
+  async function hereNowAt(viewer: Viewer, now: Date, courtId?: string): Promise<(courtId: string) => HereNow> {
+    // shortcut: only the first 100 Check-ins here now count; page through them if that's ever exceeded.
+    const { rows: active } = await tablesDB.listRows({
+      databaseId: DB,
+      tableId: "checkIns",
+      queries: [running(now), ...(courtId ? [Query.equal("courtId", courtId)] : []), Query.limit(100)],
+    });
+    const shown = (c: Models.DefaultRow) => !c.hidden || c.playerId === viewer.id;
+    const shownIds = active.filter(shown).map((c) => c.playerId);
+    const players = shownIds.length
+      ? await tablesDB.listRows({
+          databaseId: DB,
+          tableId: "players",
+          queries: [Query.equal("$id", shownIds), Query.limit(shownIds.length)],
+        })
+      : { rows: [] };
+    return (id) => {
+      const here = active.filter((c) => c.courtId === id);
+      const named = players.rows
+        .filter((p) => here.some((c) => c.playerId === p.$id && shown(c)))
+        .map((p) => ({ id: p.$id, displayName: p.displayName }));
+      // Count Players, not rows: a double-tap race can leave one Player with two Check-ins.
+      const hereNow = new Set(here.map((c) => c.playerId)).size;
+      return { hereNow, named, hidden: hereNow - named.length, checkedIn: here.some((c) => c.playerId === viewer.id) };
+    };
+  }
+
   return {
     /** Writes the seed Courts (idempotent: fixed IDs from the Court name). */
     async seed(csv: string) {
@@ -280,38 +329,11 @@ export function createCore(deps: Deps) {
       location: Location | undefined,
       now: Date,
     ): Promise<{ courts: NearbyCourt[]; usesDeviceLocation: boolean }> {
-      const [{ rows }, active] = await Promise.all([
+      const [{ rows }, hereAt] = await Promise.all([
         tablesDB.listRows({ databaseId: DB, tableId: "courts", queries: [Query.orderAsc("name"), Query.limit(100)] }),
-        // shortcut: only the first 100 Check-ins here now count; page through them if that's ever exceeded.
-        tablesDB.listRows({ databaseId: DB, tableId: "checkIns", queries: [running(now), Query.limit(100)] }),
+        hereNowAt(viewer, now),
       ]);
-      const shown = (c: Models.DefaultRow) => !c.hidden || c.playerId === viewer.id;
-      const shownIds = active.rows.filter(shown).map((c) => c.playerId);
-      const players = shownIds.length
-        ? await tablesDB.listRows({
-            databaseId: DB,
-            tableId: "players",
-            queries: [Query.equal("$id", shownIds), Query.limit(shownIds.length)],
-          })
-        : { rows: [] };
-      const courts = rows.map((r) => {
-        const here = active.rows.filter((c) => c.courtId === r.$id);
-        return {
-          id: r.$id,
-          name: r.name,
-          address: r.address,
-          lat: r.location[1],
-          lng: r.location[0],
-          hoops: r.hoops,
-          indoor: r.indoor,
-          timeZone: r.timeZone,
-          hereNow: here.length,
-          avatars: players.rows
-            .filter((p) => here.some((c) => c.playerId === p.$id && shown(c)))
-            .map((p) => ({ id: p.$id, displayName: p.displayName })),
-          checkedIn: here.some((c) => c.playerId === viewer.id),
-        };
-      });
+      const courts = rows.map((r) => ({ ...toCourt(r), ...hereAt(r.$id) }));
       const demo = viewer.id === DEMO_PLAYER_ID;
       const from = demo ? courts.find((c) => c.id === DEMO_COURT_ID) : location;
       if (demo && !from) deps.log(`Demo Court "${DEMO_COURT_ID}" is not seeded; listing Courts by name`);
@@ -323,6 +345,16 @@ export function createCore(deps: Deps) {
       return { courts: nearby, usesDeviceLocation: !demo };
     },
 
+    /** One Court and who's here now; null for an unknown Court. */
+    async courtPage(
+      viewer: Viewer,
+      courtId: string,
+      now: Date,
+    ): Promise<{ court: Court & HereNow; usesDeviceLocation: boolean } | null> {
+      const [court, hereAt] = await Promise.all([findCourt(courtId), hereNowAt(viewer, now, courtId)]);
+      return court && { court: { ...court, ...hereAt(court.id) }, usesDeviceLocation: viewer.id !== DEMO_PLAYER_ID };
+    },
+
     /** Checks the Player in at a Court for 2h. The reading is checked, never stored. */
     async checkIn(
       viewer: Viewer,
@@ -330,18 +362,13 @@ export function createCore(deps: Deps) {
       reading: Reading | undefined,
       now: Date,
     ): Promise<{ ok: true } | { error: "too-far" | "location-imprecise" | "invalid-input" }> {
-      // 404: no such Court; 400: a malformed ID from a hand-made request.
-      const court = await tablesDB.getRow({ databaseId: DB, tableId: "courts", rowId: courtId }).catch((e) => {
-        if (errorCode(e) === 404 || errorCode(e) === 400) return null;
-        throw e;
-      });
+      const court = await findCourt(courtId);
       if (!court) return { error: "invalid-input" };
       if (viewer.id !== DEMO_PLAYER_ID) {
         // Written as `!(valid)` so a missing, garbled or NaN reading fails too.
         if (!(reading && onEarth(reading) && reading.accuracy >= 0 && reading.accuracy <= CHECK_IN_METRES))
           return { error: "location-imprecise" };
-        const [lng, lat] = court.location;
-        if (!(metresBetween(reading, { lat, lng }) <= CHECK_IN_METRES)) return { error: "too-far" };
+        if (!(metresBetween(reading, court) <= CHECK_IN_METRES)) return { error: "too-far" };
       }
       const player = await tablesDB.getRow({ databaseId: DB, tableId: "players", rowId: viewer.id });
       const mine = await runningCheckIns(viewer, now);
