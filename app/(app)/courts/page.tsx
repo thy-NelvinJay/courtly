@@ -21,7 +21,7 @@ export default function CourtsPage() {
 }
 
 /** Up to 3 avatars beside the count. */
-function HereNow({ count, named }: { count: number; named: Player[] }) {
+function HereNowSummary({ count, named }: { count: number; named: Player[] }) {
   return (
     <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
       {named.length > 0 && (
@@ -53,8 +53,9 @@ async function CourtList() {
       {usesDeviceLocation && <DeviceLocation current={locationCookie} />}
       <ul className="divide-y rounded-lg border">
         {courts.map((court) => (
-          <li key={court.id} className="p-3">
-            <Link href={`/courts/${court.id}`} className="block">
+          <li key={court.id} className="relative p-3">
+            {/* The link covers the whole row; the Check in button sits above it. */}
+            <Link href={`/courts/${court.id}`} className="block after:absolute after:inset-0">
               <p className="font-medium">{court.name}</p>
               <p className="text-sm text-muted-foreground">{court.address}</p>
               <p className="text-sm text-muted-foreground">
@@ -63,7 +64,7 @@ async function CourtList() {
               </p>
             </Link>
             <CheckIn courtId={court.id} checkedIn={court.checkedIn} needsLocation={usesDeviceLocation}>
-              <HereNow count={court.hereNow} named={court.named} />
+              <HereNowSummary count={court.hereNow} named={court.named} />
             </CheckIn>
           </li>
         ))}

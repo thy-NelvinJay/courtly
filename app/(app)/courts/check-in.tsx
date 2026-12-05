@@ -12,8 +12,8 @@ const ERRORS = {
 };
 
 /**
- * A Court row's footer: `children` (who's here now) beside the Check in / Check out button.
- * `needsLocation` is false for the Demo Player, who Checks in without GPS.
+ * The Check in / Check out button with `children` beside it (who's here now on a Court row, the
+ * Court name on the Court page). `needsLocation` is false for the Demo Player, who Checks in without GPS.
  */
 export function CheckIn({
   courtId,
@@ -86,6 +86,7 @@ export function CheckIn({
       <div className="mt-2 flex items-center justify-between gap-3">
         {children}
         <Button
+          className="relative" // above a Court row's full-row link
           variant={checkedIn ? "outline" : "default"}
           disabled={pending || locating || blocked}
           aria-describedby={note ? `${courtId}-check-in-note` : undefined}

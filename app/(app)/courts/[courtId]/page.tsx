@@ -29,7 +29,8 @@ async function CourtDetail({ courtId }: { courtId: string }) {
   if (!page) notFound();
   const { court, usesDeviceLocation } = page;
   return (
-    <>
+    // Bottom padding keeps the fixed Check in bar from covering the last of the page.
+    <div className="pb-20">
       <h1 className="text-2xl font-semibold">{court.name}</h1>
       <p className="text-sm text-muted-foreground">{court.address}</p>
       <p className="text-sm text-muted-foreground">{courtFacts(court)}</p>
@@ -44,16 +45,16 @@ async function CourtDetail({ courtId }: { courtId: string }) {
               {p.id === viewer.id && <span className="text-sm text-muted-foreground">(you)</span>}
             </li>
           ))}
-          {court.hidden > 0 && <li className="text-sm text-muted-foreground">+{court.hidden} hidden</li>}
+          {court.hiddenCount > 0 && <li className="text-sm text-muted-foreground">+{court.hiddenCount} hidden</li>}
         </ul>
       </section>
 
-      {/* Sticks just above the bottom tabs (57px tall) once the page is long enough to scroll. */}
-      <div className="sticky bottom-[calc(57px_+_env(safe-area-inset-bottom))] -mx-4 mt-6 border-t bg-background px-4 pb-3">
+      {/* Always just above the bottom tabs: 57px is their height (see tabs.tsx). */}
+      <div className="fixed inset-x-0 bottom-[calc(57px_+_env(safe-area-inset-bottom))] mx-auto max-w-md border-t bg-background px-4 pb-3">
         <CheckIn courtId={court.id} checkedIn={court.checkedIn} needsLocation={usesDeviceLocation}>
           <p className="min-w-0 truncate text-sm font-medium">{court.name}</p>
         </CheckIn>
       </div>
-    </>
+    </div>
   );
 }

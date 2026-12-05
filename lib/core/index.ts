@@ -57,9 +57,9 @@ export type Reading = Location & { accuracy: number };
 
 /**
  * Who's at a Court now, as one Player sees it: `hereNow` counts everyone; Players hiding their
- * Check-ins are left out of `named` (except to themselves) and counted in `hidden`.
+ * Check-ins are left out of `named` (except to themselves) and counted in `hiddenCount`.
  */
-export type HereNow = { hereNow: number; named: Player[]; hidden: number; checkedIn: boolean };
+export type HereNow = { hereNow: number; named: Player[]; hiddenCount: number; checkedIn: boolean };
 
 /** A Court with its distance in metres from the Player, or null when their location is unknown. */
 export type NearbyCourt = Court & HereNow & { distance: number | null };
@@ -69,6 +69,8 @@ export const DEMO_PLAYER_ID = "demo-player";
 const DEMO_NAME = "Demo Player";
 /** The Demo Player's fake location: a seeded Court they have not visited (ticket 11). */
 const DEMO_COURT_ID = "estefania-covered-court";
+
+const isDemo = (viewer: Viewer) => viewer.id === DEMO_PLAYER_ID;
 
 /** Query for Check-ins still running at `now`; ended ones have `endsAt <= now`. */
 const running = (now: Date) => Query.greaterThan("endsAt", now.toISOString());
@@ -211,13 +213,13 @@ export function createCore(deps: Deps) {
     });
   }
 
-  /** Who's here now at each Court (or only at `courtId`), as `viewer` sees it. */
-  async function hereNowAt(viewer: Viewer, now: Date, courtId?: string): Promise<(courtId: string) => HereNow> {
+  /** Looks up who's here now at a Court, as `viewer` sees it; `onlyAt` limits the read to one Court. */
+  async function whoIsHere(viewer: Viewer, now: Date, onlyAt?: string): Promise<(courtId: string) => HereNow> {
     // shortcut: only the first 100 Check-ins here now count; page through them if that's ever exceeded.
     const { rows: active } = await tablesDB.listRows({
       databaseId: DB,
       tableId: "checkIns",
-      queries: [running(now), ...(courtId ? [Query.equal("courtId", courtId)] : []), Query.limit(100)],
+      queries: [running(now), ...(onlyAt ? [Query.equal("courtId", onlyAt)] : []), Query.limit(100)],
     });
     const shown = (c: Models.DefaultRow) => !c.hidden || c.playerId === viewer.id;
     const shownIds = active.filter(shown).map((c) => c.playerId);
@@ -235,7 +237,7 @@ export function createCore(deps: Deps) {
         .map((p) => ({ id: p.$id, displayName: p.displayName }));
       // Count Players, not rows: a double-tap race can leave one Player with two Check-ins.
       const hereNow = new Set(here.map((c) => c.playerId)).size;
-      return { hereNow, named, hidden: hereNow - named.length, checkedIn: here.some((c) => c.playerId === viewer.id) };
+      return { hereNow, named, hiddenCount: hereNow - named.length, checkedIn: here.some((c) => c.playerId === viewer.id) };
     };
   }
 
@@ -331,10 +333,10 @@ export function createCore(deps: Deps) {
     ): Promise<{ courts: NearbyCourt[]; usesDeviceLocation: boolean }> {
       const [{ rows }, hereAt] = await Promise.all([
         tablesDB.listRows({ databaseId: DB, tableId: "courts", queries: [Query.orderAsc("name"), Query.limit(100)] }),
-        hereNowAt(viewer, now),
+        whoIsHere(viewer, now),
       ]);
       const courts = rows.map((r) => ({ ...toCourt(r), ...hereAt(r.$id) }));
-      const demo = viewer.id === DEMO_PLAYER_ID;
+      const demo = isDemo(viewer);
       const from = demo ? courts.find((c) => c.id === DEMO_COURT_ID) : location;
       if (demo && !from) deps.log(`Demo Court "${DEMO_COURT_ID}" is not seeded; listing Courts by name`);
       // Appwrite has no distance sort, so sort here; without a location keep name order.
@@ -351,8 +353,8 @@ export function createCore(deps: Deps) {
       courtId: string,
       now: Date,
     ): Promise<{ court: Court & HereNow; usesDeviceLocation: boolean } | null> {
-      const [court, hereAt] = await Promise.all([findCourt(courtId), hereNowAt(viewer, now, courtId)]);
-      return court && { court: { ...court, ...hereAt(court.id) }, usesDeviceLocation: viewer.id !== DEMO_PLAYER_ID };
+      const [court, hereAt] = await Promise.all([findCourt(courtId), whoIsHere(viewer, now, courtId)]);
+      return court && { court: { ...court, ...hereAt(court.id) }, usesDeviceLocation: !isDemo(viewer) };
     },
 
     /** Checks the Player in at a Court for 2h. The reading is checked, never stored. */
@@ -364,7 +366,7 @@ export function createCore(deps: Deps) {
     ): Promise<{ ok: true } | { error: "too-far" | "location-imprecise" | "invalid-input" }> {
       const court = await findCourt(courtId);
       if (!court) return { error: "invalid-input" };
-      if (viewer.id !== DEMO_PLAYER_ID) {
+      if (!isDemo(viewer)) {
         // Written as `!(valid)` so a missing, garbled or NaN reading fails too.
         if (!(reading && onEarth(reading) && reading.accuracy >= 0 && reading.accuracy <= CHECK_IN_METRES))
           return { error: "location-imprecise" };

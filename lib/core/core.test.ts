@@ -7,6 +7,7 @@ const CSV = `name,address,lat,lng,hoops,indoor,timeZone
 `;
 
 const viewer = { id: "player-1", name: "Ana" };
+const demo = { id: DEMO_PLAYER_ID, name: "Demo Player" };
 
 const CALLBACK = "https://courtly.test/auth/callback";
 
@@ -44,7 +45,7 @@ describe("Nearby list", () => {
         distance: null,
         hereNow: 0,
         named: [],
-        hidden: 0,
+        hiddenCount: 0,
         checkedIn: false,
       },
       {
@@ -59,7 +60,7 @@ describe("Nearby list", () => {
         distance: null,
         hereNow: 0,
         named: [],
-        hidden: 0,
+        hiddenCount: 0,
         checkedIn: false,
       },
     ]);
@@ -94,7 +95,6 @@ describe("Nearby list", () => {
   it("puts the Demo Player at Estefania Covered Court, whatever location the device sends", async () => {
     const { core } = setup();
     await core.seed(CSV + `"Estefania Covered Court","Estefania, Bacolod","10.69239","122.96614",2,true,Asia/Manila\n`);
-    const demo = { id: DEMO_PLAYER_ID, name: "Demo Player" };
     const nextToAlijis = { lat: 10.63671, lng: 122.95036 };
 
     const { courts, usesDeviceLocation } = await core.courtsOverview(demo, nextToAlijis, NOW);
@@ -180,7 +180,6 @@ describe("Check-ins", () => {
 
   it("lets the Demo Player Check in anywhere, without a location", async () => {
     const { core } = await checkInSetup();
-    const demo = { id: DEMO_PLAYER_ID, name: "Demo Player" };
     const farAndImprecise = { lat: 14.5995, lng: 120.9842, accuracy: 5000 }; // Manila
 
     expect(await core.checkIn(demo, "usls-coliseum", undefined, NOW)).toEqual({ ok: true });
@@ -264,7 +263,7 @@ describe("Check-ins", () => {
   it("refuses a Check-in at a Court that doesn't exist", async () => {
     const { core } = await checkInSetup();
 
-    for (const player of [viewer, { id: DEMO_PLAYER_ID, name: "Demo Player" }])
+    for (const player of [viewer, demo])
       expect(await core.checkIn(player, "no-such-court", atUsls, NOW)).toEqual({ error: "invalid-input" });
   });
 });
@@ -279,19 +278,30 @@ describe("Court page", () => {
     await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
     await core.checkIn(ben, "usls-coliseum", atUsls, NOW);
     await core.checkIn(cy, "usls-coliseum", atUsls, NOW);
-    await core.checkIn({ id: DEMO_PLAYER_ID, name: "Demo Player" }, "alijis-covered-court", undefined, NOW);
+    await core.checkIn(demo, "alijis-covered-court", undefined, NOW);
 
     const asAna = await core.courtPage(viewer, "usls-coliseum", NOW);
     const asBen = await core.courtPage(ben, "usls-coliseum", NOW);
 
-    expect(asAna?.court).toMatchObject({ name: "USLS Coliseum", hereNow: 3, hidden: 2, checkedIn: true });
+    expect(asAna?.court).toMatchObject({ name: "USLS Coliseum", hereNow: 3, hiddenCount: 2, checkedIn: true });
     expect(asAna?.court.named.map((p) => p.displayName)).toEqual(["Ana Cruz"]);
-    expect(asBen?.court).toMatchObject({ hereNow: 3, hidden: 1, checkedIn: true });
+    expect(asBen?.court).toMatchObject({ hereNow: 3, hiddenCount: 1, checkedIn: true });
     expect(asBen?.court.named.map((p) => p.displayName)).toEqual(["Ana Cruz", "Ben Reyes"]);
   });
+
+  it("counts a Player once when a double tap leaves them two Check-ins", async () => {
+    const { core } = await checkInSetup();
+
+    await Promise.all([
+      core.checkIn(viewer, "usls-coliseum", atUsls, NOW),
+      core.checkIn(viewer, "usls-coliseum", atUsls, NOW),
+    ]);
+
+    expect((await core.courtPage(viewer, "usls-coliseum", NOW))?.court).toMatchObject({ hereNow: 1, hiddenCount: 0 });
+  });
+
   it("shows an empty Court's attributes, and nothing for a Court that doesn't exist", async () => {
     const { core } = await checkInSetup();
-    const demo = { id: DEMO_PLAYER_ID, name: "Demo Player" };
 
     expect(await core.courtPage(viewer, "alijis-covered-court", NOW)).toEqual({
       court: {
@@ -305,7 +315,7 @@ describe("Court page", () => {
         timeZone: "Asia/Manila",
         hereNow: 0,
         named: [],
-        hidden: 0,
+        hiddenCount: 0,
         checkedIn: false,
       },
       usesDeviceLocation: true,

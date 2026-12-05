@@ -9,13 +9,13 @@
 - [x] Counts all active Check-ins; names only those with `hidden = false`, plus the viewer's own
 - [x] Sticky button reuses the Check in / Check out action
 - [x] Core tests cover the hidden count and naming rules
-- [ ] Hand-check at phone width (no browser in the agent session): tapping a row opens the Court page; Check in / Check out from the bottom button flips it and the Here now list; the button stays above the tabs when the page scrolls; "← Courts" returns to the list
+- [ ] Hand-check at phone width (no browser in the agent session): tapping a row opens the Court page; Check in / Check out from the bottom button flips it and the Here now list; the bottom bar stays just above the tabs; "← Courts" returns to the list
 
 ## Comments
 
-2026-12-06: core gained `courtPage(viewer, courtId, now)`, returning `{ court, usesDeviceLocation }` or null for an unknown or malformed Court ID. Both it and `courtsOverview` give each Court `HereNow`: `hereNow` (distinct Players, hidden ones included), `named` (Players with `hidden = false`, plus the viewer), `hidden` (the rest) and `checkedIn`. `NearbyCourt.avatars` became `named`.
+2026-12-06: core gained `courtPage(viewer, courtId, now)`, returning `{ court, usesDeviceLocation }` or null for an unknown or malformed Court ID. Both it and `courtsOverview` give each Court `HereNow`: `hereNow` (distinct Players, hidden ones included), `named` (Players with `hidden = false`, plus the viewer), `hiddenCount` (the rest) and `checkedIn`. `NearbyCourt.avatars` became `named`.
 
-UI: `/courts/[courtId]` shows the name, address, hoops and indoor/outdoor, "N here now" with each named Player (the viewer marked "(you)") and "+N hidden", and a sticky bottom bar reusing `CheckIn`. A row's name block links to the page. Initials avatars moved to `components/avatar.tsx` for ticket 14 to extend. An unknown Court shows the not-found page with status 200, since the check runs after streaming starts (Next.js adds `noindex`).
+UI: `/courts/[courtId]` shows the name, address, hoops and indoor/outdoor, "N here now" with each named Player (the viewer marked "(you)") and "+N hidden", and a bottom bar reusing `CheckIn`, fixed just above the tabs. The whole row links to the page; its Check in button sits above the link. Initials avatars moved to `components/avatar.tsx` for ticket 14 to extend. An unknown Court shows the not-found page with status 200, since the check runs after streaming starts (Next.js adds `noindex`).
 
 The bottom tabs now sit in a Suspense boundary: under Cache Components, `usePathname()` suspends on routes with dynamic params and failed the build. The fallback shows the tabs with none active.
 
