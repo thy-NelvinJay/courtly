@@ -15,7 +15,7 @@
 
 ## Comments
 
-2026-12-06: core gained `checkIn(viewer, courtId, reading, now)` (`reading` = `{ lat, lng, accuracy }`, optional for the Demo Player) returning `{ ok: true }` or `{ error: "too-far" | "location-imprecise" | "invalid-input" }` (unknown or malformed Court ID), and `checkOut(viewer, now)`. `courtsOverview` now takes `now` and each Court carries `hereNow` (all running Check-ins, hidden ones too), `avatars` (Players not hiding their Check-ins, plus the viewer) and `checkedIn` (the viewer's). Accuracy is checked before distance; a missing or NaN reading fails. The fake gained `updateRow`.
+2026-12-06: core gained `checkIn(viewer, courtId, reading, now)` (`reading` = `{ lat, lng, accuracy }`, optional for the Demo Player) returning `{ ok: true }` or `{ error: "too-far" | "location-imprecise" | "invalid-input" }` (unknown or malformed Court ID), and `checkOut(viewer, now)`. `courtsOverview` now takes `now` and each Court carries `hereNow` (all running Check-ins, hidden ones too), `avatars` (Players not hiding their Check-ins, plus the viewer) and `checkedIn` (the viewer's). Accuracy is checked before distance; a missing, off-Earth, negative-accuracy or NaN reading is `location-imprecise`. Checking in again at the Court where the Player is already Checked in (stale tab, hand-made request) succeeds without writing, so a Check-in never runs past 2h. The fake gained `updateRow`.
 
 UI: each Court row shows up to 3 initials avatars (photos come in ticket 14) and "N here now" beside the button. Real Players get a fresh high-accuracy GPS fix on tap (no cache); the button is disabled while locating and submitting, and disabled with a hint when the Permissions API reports location denied (or a tap finds it denied). The actions call `refresh()`.
 

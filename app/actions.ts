@@ -45,9 +45,9 @@ export async function signOut() {
 /** `reading` is the device's fresh GPS fix; the Demo Player sends none. */
 export async function checkIn(courtId: string, reading?: Reading) {
   const viewer = await requireViewer();
-  // Untrusted input: core rejects NaN coordinates and accuracy, so coercing is enough.
-  const fix = reading && { lat: Number(reading.lat), lng: Number(reading.lng), accuracy: Number(reading.accuracy) };
-  const result = await courtly((c) => c.checkIn(viewer, String(courtId), fix, new Date()));
+  // Untrusted input: core rejects garbled or NaN readings, so coercing to numbers is enough.
+  const coerced = reading && { lat: Number(reading.lat), lng: Number(reading.lng), accuracy: Number(reading.accuracy) };
+  const result = await courtly((c) => c.checkIn(viewer, String(courtId), coerced, new Date()));
   if ("ok" in result) refresh();
   return result;
 }

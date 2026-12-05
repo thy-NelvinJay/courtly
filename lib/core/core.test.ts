@@ -117,7 +117,7 @@ describe("Check-ins", () => {
   }
 
   /** "Here now" on each Court row as one Player sees it, by Court name. */
-  async function rows(core: Awaited<ReturnType<typeof checkInSetup>>["core"], as: typeof viewer, now: Date) {
+  async function hereNow(core: Awaited<ReturnType<typeof checkInSetup>>["core"], as: typeof viewer, now: Date) {
     const { courts } = await core.courtsOverview(as, undefined, now);
     return Object.fromEntries(
       courts.map((c) => [c.name, { hereNow: c.hereNow, avatars: c.avatars.map((a) => a.displayName), checkedIn: c.checkedIn }]),
@@ -129,11 +129,11 @@ describe("Check-ins", () => {
 
     expect(await core.checkIn(viewer, "usls-coliseum", atUsls, NOW)).toEqual({ ok: true });
 
-    expect(await rows(core, viewer, NOW)).toEqual({
+    expect(await hereNow(core, viewer, NOW)).toEqual({
       "Alijis Covered Court": { hereNow: 0, avatars: [], checkedIn: false },
       "USLS Coliseum": { hereNow: 1, avatars: ["Ana Cruz"], checkedIn: true },
     });
-    expect((await rows(core, ben, NOW))["USLS Coliseum"]).toEqual({
+    expect((await hereNow(core, ben, NOW))["USLS Coliseum"]).toEqual({
       hereNow: 1,
       avatars: ["Ana Cruz"],
       checkedIn: false,
@@ -146,10 +146,10 @@ describe("Check-ins", () => {
     const north = (degrees: number) => ({ ...atUsls, lat: atUsls.lat + degrees });
 
     expect(await core.checkIn(viewer, "usls-coliseum", north(0.0019), NOW)).toEqual({ error: "too-far" }); // ≈ 211 m
-    expect((await rows(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(0);
+    expect((await hereNow(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(0);
 
     expect(await core.checkIn(viewer, "usls-coliseum", north(0.0017), NOW)).toEqual({ ok: true }); // ≈ 189 m
-    expect((await rows(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(1);
+    expect((await hereNow(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(1);
   });
 
   it("rejects a Check-in when the reported accuracy is worse than 200m", async () => {
@@ -158,8 +158,9 @@ describe("Check-ins", () => {
     expect(await core.checkIn(viewer, "usls-coliseum", { ...atUsls, accuracy: 201 }, NOW)).toEqual({
       error: "location-imprecise",
     });
-    expect(await core.checkIn(viewer, "usls-coliseum", undefined, NOW)).toEqual({ error: "location-imprecise" });
-    expect((await rows(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(0);
+    for (const garbled of [undefined, { ...atUsls, accuracy: -1 }, { ...atUsls, lat: atUsls.lat + 360 }])
+      expect(await core.checkIn(viewer, "usls-coliseum", garbled, NOW)).toEqual({ error: "location-imprecise" });
+    expect((await hereNow(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(0);
 
     expect(await core.checkIn(viewer, "usls-coliseum", { ...atUsls, accuracy: 200 }, NOW)).toEqual({ ok: true });
   });
@@ -172,7 +173,7 @@ describe("Check-ins", () => {
     expect(await core.checkIn(demo, "usls-coliseum", undefined, NOW)).toEqual({ ok: true });
     expect(await core.checkIn(demo, "alijis-covered-court", farAndImprecise, NOW)).toEqual({ ok: true });
 
-    expect((await rows(core, viewer, NOW))["Alijis Covered Court"]).toEqual({
+    expect((await hereNow(core, viewer, NOW))["Alijis Covered Court"]).toEqual({
       hereNow: 1,
       avatars: ["Demo Player"],
       checkedIn: false,
@@ -188,10 +189,21 @@ describe("Check-ins", () => {
 
     await core.checkIn(viewer, "alijis-covered-court", atAlijis, later);
 
-    expect(await rows(core, viewer, later)).toEqual({
+    expect(await hereNow(core, viewer, later)).toEqual({
       "Alijis Covered Court": { hereNow: 1, avatars: ["Ana Cruz"], checkedIn: true },
       "USLS Coliseum": { hereNow: 1, avatars: ["Ben Reyes"], checkedIn: false },
     });
+  });
+
+  it("doesn't extend a Check-in when the Player Checks in again at the same Court", async () => {
+    const { core } = await checkInSetup();
+    await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
+
+    const later = new Date(NOW.getTime() + 90 * 60_000);
+    expect(await core.checkIn(viewer, "usls-coliseum", atUsls, later)).toEqual({ ok: true });
+
+    const twoHoursAfterFirst = new Date(NOW.getTime() + 2 * 3600_000);
+    expect((await hereNow(core, viewer, twoHoursAfterFirst))["USLS Coliseum"].hereNow).toBe(0);
   });
 
   it("ends a Check-in automatically after exactly 2 hours", async () => {
@@ -201,8 +213,8 @@ describe("Check-ins", () => {
     const justBefore = new Date(NOW.getTime() + 2 * 3600_000 - 1);
     const twoHoursLater = new Date(NOW.getTime() + 2 * 3600_000);
 
-    expect((await rows(core, viewer, justBefore))["USLS Coliseum"].checkedIn).toBe(true);
-    expect((await rows(core, viewer, twoHoursLater))["USLS Coliseum"]).toEqual({
+    expect((await hereNow(core, viewer, justBefore))["USLS Coliseum"].checkedIn).toBe(true);
+    expect((await hereNow(core, viewer, twoHoursLater))["USLS Coliseum"]).toEqual({
       hereNow: 0,
       avatars: [],
       checkedIn: false,
@@ -217,7 +229,7 @@ describe("Check-ins", () => {
 
     await core.checkOut(viewer, later);
 
-    expect((await rows(core, viewer, later))["USLS Coliseum"]).toEqual({
+    expect((await hereNow(core, viewer, later))["USLS Coliseum"]).toEqual({
       hereNow: 1,
       avatars: ["Ben Reyes"],
       checkedIn: false,
@@ -227,7 +239,7 @@ describe("Check-ins", () => {
 
   it("counts a Player hiding their Check-ins as here now without showing them to others", async () => {
     const { appwrite, core } = await checkInSetup();
-    // No hide toggle in core yet (ticket 24), so set Ben's flag directly.
+    // shortcut: sets Ben's flag through the fake, switch to core's hide toggle once ticket 24 lands.
     await appwrite.deps.tablesDB.updateRow({
       databaseId: "courtly",
       tableId: "players",
@@ -237,9 +249,9 @@ describe("Check-ins", () => {
     await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
     await core.checkIn(ben, "usls-coliseum", atUsls, NOW);
 
-    expect((await rows(core, viewer, NOW))["USLS Coliseum"].avatars).toEqual(["Ana Cruz"]);
-    expect((await rows(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(2);
-    expect((await rows(core, ben, NOW))["USLS Coliseum"].avatars).toEqual(["Ana Cruz", "Ben Reyes"]);
+    expect((await hereNow(core, viewer, NOW))["USLS Coliseum"].avatars).toEqual(["Ana Cruz"]);
+    expect((await hereNow(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(2);
+    expect((await hereNow(core, ben, NOW))["USLS Coliseum"].avatars).toEqual(["Ana Cruz", "Ben Reyes"]);
   });
 
   it("refuses a Check-in at a Court that doesn't exist", async () => {

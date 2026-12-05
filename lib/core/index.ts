@@ -68,8 +68,8 @@ const DEMO_NAME = "Demo Player";
 /** The Demo Player's fake location: a seeded Court they have not visited (ticket 11). */
 const DEMO_COURT_ID = "estefania-covered-court";
 
-/** Check-ins still running at `now`; ended ones have `endsAt <= now`. */
-const hereNow = (now: Date) => Query.greaterThan("endsAt", now.toISOString());
+/** Query for Check-ins still running at `now`; ended ones have `endsAt <= now`. */
+const running = (now: Date) => Query.greaterThan("endsAt", now.toISOString());
 
 const CHECK_IN_HOURS = 2;
 /** Both the furthest a Player may be from the Court and the worst GPS accuracy accepted. */
@@ -175,14 +175,18 @@ export function createCore(deps: Deps) {
     return { id: row.$id, displayName: row.displayName };
   }
 
-  /** Ends the Player's running Check-in, if any (there is at most one, barring a double-tap race). */
-  async function endCheckIns(viewer: Viewer, now: Date) {
+  /** The Player's running Check-ins: at most one, barring a double-tap race. */
+  async function runningCheckIns(viewer: Viewer, now: Date) {
     const { rows } = await tablesDB.listRows({
       databaseId: DB,
       tableId: "checkIns",
-      queries: [Query.equal("playerId", viewer.id), hereNow(now)],
+      queries: [Query.equal("playerId", viewer.id), running(now)],
     });
-    for (const { $id } of rows)
+    return rows;
+  }
+
+  async function endCheckIns(checkIns: Models.DefaultRow[], now: Date) {
+    for (const { $id } of checkIns)
       await tablesDB.updateRow({ databaseId: DB, tableId: "checkIns", rowId: $id, data: { endsAt: now.toISOString() } });
   }
 
@@ -279,31 +283,35 @@ export function createCore(deps: Deps) {
       const [{ rows }, active] = await Promise.all([
         tablesDB.listRows({ databaseId: DB, tableId: "courts", queries: [Query.orderAsc("name"), Query.limit(100)] }),
         // shortcut: only the first 100 Check-ins here now count; page through them if that's ever exceeded.
-        tablesDB.listRows({ databaseId: DB, tableId: "checkIns", queries: [hereNow(now), Query.limit(100)] }),
+        tablesDB.listRows({ databaseId: DB, tableId: "checkIns", queries: [running(now), Query.limit(100)] }),
       ]);
-      const named = active.rows.filter((c) => !c.hidden || c.playerId === viewer.id);
-      const players = named.length
+      const shown = (c: Models.DefaultRow) => !c.hidden || c.playerId === viewer.id;
+      const shownIds = active.rows.filter(shown).map((c) => c.playerId);
+      const players = shownIds.length
         ? await tablesDB.listRows({
             databaseId: DB,
             tableId: "players",
-            queries: [Query.equal("$id", named.map((c) => c.playerId)), Query.limit(named.length)],
+            queries: [Query.equal("$id", shownIds), Query.limit(shownIds.length)],
           })
         : { rows: [] };
-      const courts = rows.map((r) => ({
-        id: r.$id,
-        name: r.name,
-        address: r.address,
-        lat: r.location[1],
-        lng: r.location[0],
-        hoops: r.hoops,
-        indoor: r.indoor,
-        timeZone: r.timeZone,
-        hereNow: active.rows.filter((c) => c.courtId === r.$id).length,
-        avatars: players.rows
-          .filter((p) => named.some((c) => c.courtId === r.$id && c.playerId === p.$id))
-          .map((p) => ({ id: p.$id, displayName: p.displayName })),
-        checkedIn: active.rows.some((c) => c.courtId === r.$id && c.playerId === viewer.id),
-      }));
+      const courts = rows.map((r) => {
+        const here = active.rows.filter((c) => c.courtId === r.$id);
+        return {
+          id: r.$id,
+          name: r.name,
+          address: r.address,
+          lat: r.location[1],
+          lng: r.location[0],
+          hoops: r.hoops,
+          indoor: r.indoor,
+          timeZone: r.timeZone,
+          hereNow: here.length,
+          avatars: players.rows
+            .filter((p) => here.some((c) => c.playerId === p.$id && shown(c)))
+            .map((p) => ({ id: p.$id, displayName: p.displayName })),
+          checkedIn: here.some((c) => c.playerId === viewer.id),
+        };
+      });
       const demo = viewer.id === DEMO_PLAYER_ID;
       const from = demo ? courts.find((c) => c.id === DEMO_COURT_ID) : location;
       if (demo && !from) deps.log(`Demo Court "${DEMO_COURT_ID}" is not seeded; listing Courts by name`);
@@ -329,13 +337,16 @@ export function createCore(deps: Deps) {
       });
       if (!court) return { error: "invalid-input" };
       if (viewer.id !== DEMO_PLAYER_ID) {
-        // `!(x <= max)` so a missing reading or NaN fails too.
-        if (!(reading && reading.accuracy <= CHECK_IN_METRES)) return { error: "location-imprecise" };
+        // Written as `!(valid)` so a missing, garbled or NaN reading fails too.
+        if (!(reading && onEarth(reading) && reading.accuracy >= 0 && reading.accuracy <= CHECK_IN_METRES))
+          return { error: "location-imprecise" };
         const [lng, lat] = court.location;
         if (!(metresBetween(reading, { lat, lng }) <= CHECK_IN_METRES)) return { error: "too-far" };
       }
       const player = await tablesDB.getRow({ databaseId: DB, tableId: "players", rowId: viewer.id });
-      await endCheckIns(viewer, now);
+      const mine = await runningCheckIns(viewer, now);
+      if (mine.some((c) => c.courtId === courtId)) return { ok: true }; // already here; a Check-in is fixed at 2h
+      await endCheckIns(mine, now);
       await tablesDB.createRow({
         databaseId: DB,
         tableId: "checkIns",
@@ -351,6 +362,8 @@ export function createCore(deps: Deps) {
     },
 
     /** Ends the Player's Check-in; already being out is fine. */
-    checkOut: endCheckIns,
+    async checkOut(viewer: Viewer, now: Date): Promise<void> {
+      await endCheckIns(await runningCheckIns(viewer, now), now);
+    },
   };
 }
