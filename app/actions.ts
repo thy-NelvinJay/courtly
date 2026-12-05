@@ -1,8 +1,10 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { clearSessionCookie, courtly, sessionSecret, setSessionCookie } from "@/lib/courtly";
+import type { Reading } from "@/lib/core";
+import { clearSessionCookie, courtly, requireViewer, sessionSecret, setSessionCookie } from "@/lib/courtly";
 
 /**
  * Where sign-ins return. Appwrite accepts only registered hostnames, so production always uses
@@ -38,4 +40,20 @@ export async function signOut() {
   if (secret) await courtly((c) => c.signOut(secret));
   await clearSessionCookie();
   redirect("/");
+}
+
+/** `reading` is the device's fresh GPS fix; the Demo Player sends none. */
+export async function checkIn(courtId: string, reading?: Reading) {
+  const viewer = await requireViewer();
+  // Untrusted input: core rejects NaN coordinates and accuracy, so coercing is enough.
+  const fix = reading && { lat: Number(reading.lat), lng: Number(reading.lng), accuracy: Number(reading.accuracy) };
+  const result = await courtly((c) => c.checkIn(viewer, String(courtId), fix, new Date()));
+  if ("ok" in result) refresh();
+  return result;
+}
+
+export async function checkOut() {
+  const viewer = await requireViewer();
+  await courtly((c) => c.checkOut(viewer, new Date()));
+  refresh();
 }

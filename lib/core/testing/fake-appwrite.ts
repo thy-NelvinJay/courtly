@@ -161,6 +161,12 @@ export function createFakeAppwrite() {
         throw err("Row with the requested ID already exists.", 409, "row_already_exists");
       return write(tableId, rowId, data);
     },
+    async updateRow({ tableId, rowId, data }) {
+      guard();
+      const row = rowsOf(tableId).get(rowId);
+      if (!row) throw err("Row with the requested ID could not be found.", 404, "row_not_found");
+      return write(tableId, rowId, data, row);
+    },
   };
 
   const usersService: Deps["users"] = {

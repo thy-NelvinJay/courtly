@@ -10,6 +10,7 @@ export type Deps = {
     upsertRow(p: { databaseId: string; tableId: string; rowId: string; data?: Record<string, unknown> }): Promise<Models.DefaultRow>;
     getRow(p: { databaseId: string; tableId: string; rowId: string }): Promise<Models.DefaultRow>;
     createRow(p: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown> }): Promise<Models.DefaultRow>;
+    updateRow(p: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown> }): Promise<Models.DefaultRow>;
   };
   users: {
     get(p: { userId: string }): Promise<Models.User<Models.Preferences>>;
@@ -51,14 +52,28 @@ export type Session = { secret: string; expire: string };
 
 export type Location = { lat: number; lng: number };
 
-/** A Court with its distance in metres from the Player, or null when their location is unknown. */
-export type NearbyCourt = Court & { distance: number | null };
+/** A device GPS fix; `accuracy` is the browser's reported radius in metres. */
+export type Reading = Location & { accuracy: number };
+
+/**
+ * A Court with its distance in metres from the Player (null when their location is unknown),
+ * how many Players are here now, avatars for those not hiding their Check-ins (and the viewer),
+ * and whether the viewer is Checked in here.
+ */
+export type NearbyCourt = Court & { distance: number | null; hereNow: number; avatars: Player[]; checkedIn: boolean };
 
 const DB = "courtly";
 export const DEMO_PLAYER_ID = "demo-player";
 const DEMO_NAME = "Demo Player";
 /** The Demo Player's fake location: a seeded Court they have not visited (ticket 11). */
 const DEMO_COURT_ID = "estefania-covered-court";
+
+/** Check-ins still running at `now`; ended ones have `endsAt <= now`. */
+const hereNow = (now: Date) => Query.greaterThan("endsAt", now.toISOString());
+
+const CHECK_IN_HOURS = 2;
+/** Both the furthest a Player may be from the Court and the worst GPS accuracy accepted. */
+const CHECK_IN_METRES = 200;
 
 /** False for NaN and out-of-range coordinates. */
 const onEarth = ({ lat, lng }: Location) => Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -160,6 +175,17 @@ export function createCore(deps: Deps) {
     return { id: row.$id, displayName: row.displayName };
   }
 
+  /** Ends the Player's running Check-in, if any (there is at most one, barring a double-tap race). */
+  async function endCheckIns(viewer: Viewer, now: Date) {
+    const { rows } = await tablesDB.listRows({
+      databaseId: DB,
+      tableId: "checkIns",
+      queries: [Query.equal("playerId", viewer.id), hereNow(now)],
+    });
+    for (const { $id } of rows)
+      await tablesDB.updateRow({ databaseId: DB, tableId: "checkIns", rowId: $id, data: { endsAt: now.toISOString() } });
+  }
+
   return {
     /** Writes the seed Courts (idempotent: fixed IDs from the Court name). */
     async seed(csv: string) {
@@ -247,14 +273,23 @@ export function createCore(deps: Deps) {
     // `usesDeviceLocation` tells the page whether to ask the browser for GPS.
     async courtsOverview(
       viewer: Viewer,
-      location?: Location,
+      location: Location | undefined,
+      now: Date,
     ): Promise<{ courts: NearbyCourt[]; usesDeviceLocation: boolean }> {
-      const { rows } = await tablesDB.listRows({
-        databaseId: DB,
-        tableId: "courts",
-        queries: [Query.orderAsc("name"), Query.limit(100)],
-      });
-      const courts: Court[] = rows.map((r) => ({
+      const [{ rows }, active] = await Promise.all([
+        tablesDB.listRows({ databaseId: DB, tableId: "courts", queries: [Query.orderAsc("name"), Query.limit(100)] }),
+        // shortcut: only the first 100 Check-ins here now count; page through them if that's ever exceeded.
+        tablesDB.listRows({ databaseId: DB, tableId: "checkIns", queries: [hereNow(now), Query.limit(100)] }),
+      ]);
+      const named = active.rows.filter((c) => !c.hidden || c.playerId === viewer.id);
+      const players = named.length
+        ? await tablesDB.listRows({
+            databaseId: DB,
+            tableId: "players",
+            queries: [Query.equal("$id", named.map((c) => c.playerId)), Query.limit(named.length)],
+          })
+        : { rows: [] };
+      const courts = rows.map((r) => ({
         id: r.$id,
         name: r.name,
         address: r.address,
@@ -263,6 +298,11 @@ export function createCore(deps: Deps) {
         hoops: r.hoops,
         indoor: r.indoor,
         timeZone: r.timeZone,
+        hereNow: active.rows.filter((c) => c.courtId === r.$id).length,
+        avatars: players.rows
+          .filter((p) => named.some((c) => c.courtId === r.$id && c.playerId === p.$id))
+          .map((p) => ({ id: p.$id, displayName: p.displayName })),
+        checkedIn: active.rows.some((c) => c.courtId === r.$id && c.playerId === viewer.id),
       }));
       const demo = viewer.id === DEMO_PLAYER_ID;
       const from = demo ? courts.find((c) => c.id === DEMO_COURT_ID) : location;
@@ -274,5 +314,43 @@ export function createCore(deps: Deps) {
           : courts.map((c) => ({ ...c, distance: null }));
       return { courts: nearby, usesDeviceLocation: !demo };
     },
+
+    /** Checks the Player in at a Court for 2h. The reading is checked, never stored. */
+    async checkIn(
+      viewer: Viewer,
+      courtId: string,
+      reading: Reading | undefined,
+      now: Date,
+    ): Promise<{ ok: true } | { error: "too-far" | "location-imprecise" | "invalid-input" }> {
+      // 404: no such Court; 400: a malformed ID from a hand-made request.
+      const court = await tablesDB.getRow({ databaseId: DB, tableId: "courts", rowId: courtId }).catch((e) => {
+        if (errorCode(e) === 404 || errorCode(e) === 400) return null;
+        throw e;
+      });
+      if (!court) return { error: "invalid-input" };
+      if (viewer.id !== DEMO_PLAYER_ID) {
+        // `!(x <= max)` so a missing reading or NaN fails too.
+        if (!(reading && reading.accuracy <= CHECK_IN_METRES)) return { error: "location-imprecise" };
+        const [lng, lat] = court.location;
+        if (!(metresBetween(reading, { lat, lng }) <= CHECK_IN_METRES)) return { error: "too-far" };
+      }
+      const player = await tablesDB.getRow({ databaseId: DB, tableId: "players", rowId: viewer.id });
+      await endCheckIns(viewer, now);
+      await tablesDB.createRow({
+        databaseId: DB,
+        tableId: "checkIns",
+        rowId: ID.unique(),
+        data: {
+          playerId: viewer.id,
+          courtId,
+          endsAt: new Date(now.getTime() + CHECK_IN_HOURS * 3600_000).toISOString(),
+          hidden: player.hideCheckIns,
+        },
+      });
+      return { ok: true };
+    },
+
+    /** Ends the Player's Check-in; already being out is fine. */
+    checkOut: endCheckIns,
   };
 }
