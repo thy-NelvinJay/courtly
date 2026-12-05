@@ -40,6 +40,7 @@ A buildable MVP spec for Courtly: every decision needed to build Authentication,
 - [Do shadcn/ui and MapLibre fit Next.js 16 + Tailwind 4, and which free tiles?](issues/09-ui-map-stack-fit.md): yes; shadcn builds with two post-init fixes (font variable, class-based dark mode); `react-map-gl/maplibre` + `maplibre-gl` 6 with `setWorkerUrl`; OpenFreeMap tiles.
 - [What are the edge-case rules for Check-ins and Pickup Games?](issues/05-checkin-game-rules.md): one active Check-in (new one ends old), fixed 2h, GPS needs distance and accuracy ≤ 200m; Host is first Join, games lock at start, no waitlist/editing/overlap check; max 2–20, ≤14 days ahead, Court time zone; un-Join deletes its Activity, endings produce none.
 - [What exactly does the Activity feed show, and to whom?](issues/06-feed-rules.md): four Activity types; hide toggle hides all own Check-ins from others (anonymous count on Court); cancelled games badged, no new Activity; newest first, 20/page; not live (no Realtime/polling); signed-in only; feed + profile only.
+- [Which Achievements ship in the MVP, and what triggers each?](issues/03-achievement-catalogue.md): six one-time, never-revoked count Achievements (Check-ins, distinct Courts, Joins, hosted); checked after each action, retroactive; toast + Activity; profile shows full catalogue with progress; Demo Player starts one short of two.
 
 ## Not yet specified
 

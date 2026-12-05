@@ -37,5 +37,5 @@ A feed entry recording a **Check-in**, a **Pickup Game** created or joined, or a
 _Avoid_: Post, event, update
 
 **Achievement**:
-A fixed, app-defined milestone automatically awarded to a **Player** from their **Check-ins** and **Joins**.
+A fixed, app-defined milestone automatically awarded once to a **Player** when counts of their **Check-ins**, **Joins** and hosted **Pickup Games** reach a threshold; never revoked.
 _Avoid_: Badge, trophy, award
