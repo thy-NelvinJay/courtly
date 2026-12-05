@@ -44,6 +44,7 @@ A buildable MVP spec for Courtly: every decision needed to build Authentication,
 - [Where does the Next.js app run, and how does the browser reach Appwrite Free?](issues/07-hosting-topology.md): Vercel Hobby `sin1` on `*.vercel.app` + Appwrite Free SGP, one project; server-only Appwrite access, no domain; weekly Console visit, "Demo is asleep" page on `project_paused`; project rebuilt from `appwrite.config.json` + seed; public-read photo bucket, uploads via Server Action; exact platform hostnames, previews demo-only.
 - [What is the data model for the MVP on Appwrite?](issues/02-domain-data-model.md): six tables with plain ID refs, admin client only, no permissions; Activity derived at read time; Check-ins permanent with `endsAt` + `hidden` copy (no cleanup Function); overbooking via bounded `spotsTaken` increment in a transaction; Achievement counts on demand.
 - [How should the core loop look and flow on a phone?](issues/04-core-loop-ux.md): Nearby list home with inline Check in + next-game Join (1 tap each); row opens Court page; map is a toggle; tabs Courts / Feed / Profile; Demo Player gets a fake location at a seeded Court.
+- [How does the demo stay fresh and isolated between visitors?](issues/10-demo-freshness.md): no Function; lazy world refresh (>1h stale, on "Try demo" and real sign-in) rewrites a fixed ~100-row template via delete + `createRows`; Demo Player fully reset every "Try demo", sessions deleted then one created; errors logged, sign-in continues.
 
 ## Not yet specified
 

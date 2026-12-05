@@ -21,7 +21,7 @@ A scheduled game at a **Court** with a start time, max player count and optional
 _Avoid_: Game, run, match, event
 
 **Demo Player**:
-A shared, pre-seeded **Player** that portfolio visitors use without signing up; exempt from **Check-in** proximity.
+A shared, pre-seeded **Player** that portfolio visitors use without signing up; exempt from **Check-in** proximity. Reset to the same starting state each time a visitor starts the demo, so visitors at the same moment share it.
 _Avoid_: Guest, test user
 
 **Host**:
