@@ -54,26 +54,16 @@ function matches(row: Row, q: Query): boolean {
       return values.every((x) => compare(v, x) !== 0);
     case "lessThan":
       return compare(v, values[0]) < 0;
-    case "lessThanEqual":
-      return compare(v, values[0]) <= 0;
     case "greaterThan":
       return compare(v, values[0]) > 0;
-    case "greaterThanEqual":
-      return compare(v, values[0]) >= 0;
-    case "isNull":
-      return v === null || v === undefined;
-    case "isNotNull":
-      return v !== null && v !== undefined;
     case "or":
       return (values as Query[]).some((sub) => matches(row, sub));
-    case "and":
-      return (values as Query[]).every((sub) => matches(row, sub));
     default:
       throw new Error(`fake-appwrite: unsupported query "${q.method}"`);
   }
 }
 
-export function createFakeAppwrite({ now = () => new Date() } = {}) {
+export function createFakeAppwrite() {
   const tables = new Map<string, Map<string, Row>>();
   const users = new Map<string, Models.User<Models.Preferences>>();
   const sessions = new Map<string, string>(); // secret -> userId
@@ -94,7 +84,7 @@ export function createFakeAppwrite({ now = () => new Date() } = {}) {
     for (const key of Object.keys(data))
       if (!key.startsWith("$") && !columns.some((c) => c.key === key))
         throw err(`Invalid row structure: Unknown attribute: "${key}"`, 400, "row_invalid_structure");
-    const at = appwriteDate(now());
+    const at = appwriteDate(new Date());
     const row: Row = {
       ...(existing ?? Object.fromEntries(columns.map((c) => [c.key, c.default ?? null]))),
       ...data,
@@ -131,14 +121,18 @@ export function createFakeAppwrite({ now = () => new Date() } = {}) {
   const tablesDB: Deps["tablesDB"] = {
     async listRows({ tableId, queries = [] }) {
       guard();
-      const parsed = queries.map((q) => JSON.parse(q) as Query);
+      const { columns } = schema(tableId);
+      const known = (q: Query): boolean =>
+        q.attribute === undefined
+          ? ((q.values ?? []) as Query[]).every((sub) => typeof sub !== "object" || known(sub))
+          : q.attribute.startsWith("$") || columns.some((c) => c.key === q.attribute);
       let rows = [...rowsOf(tableId).values()];
       let limit = DEFAULT_LIMIT;
-      let offset = 0;
       const orders: Query[] = [];
-      for (const q of parsed) {
+      for (const q of queries.map((json) => JSON.parse(json) as Query)) {
+        if (!known(q))
+          throw err(`Invalid query: Attribute not found in schema: ${q.attribute}`, 400, "general_query_invalid");
         if (q.method === "limit") limit = q.values![0] as number;
-        else if (q.method === "offset") offset = q.values![0] as number;
         else if (q.method === "orderAsc" || q.method === "orderDesc") orders.push(q);
         else rows = rows.filter((r) => matches(r, q));
       }
@@ -147,19 +141,7 @@ export function createFakeAppwrite({ now = () => new Date() } = {}) {
         const dir = o.method === "orderAsc" ? 1 : -1;
         rows.sort((a, b) => dir * compare(a[o.attribute!], b[o.attribute!]));
       }
-      return { total: rows.length, rows: structuredClone(rows.slice(offset, offset + limit)) };
-    },
-    async getRow({ tableId, rowId }) {
-      guard();
-      const row = rowsOf(tableId).get(rowId);
-      if (!row) throw err("Row with the requested ID could not be found.", 404, "row_not_found");
-      return structuredClone(row);
-    },
-    async createRow({ tableId, rowId, data }) {
-      guard();
-      if (rowsOf(tableId).has(rowId))
-        throw err("Row with the requested ID already exists.", 409, "row_already_exists");
-      return write(tableId, rowId, data);
+      return { total: rows.length, rows: structuredClone(rows.slice(0, limit)) };
     },
     async upsertRow({ tableId, rowId, data = {} }) {
       guard();
@@ -177,7 +159,7 @@ export function createFakeAppwrite({ now = () => new Date() } = {}) {
     async create({ userId, name = "" }) {
       guard();
       if (users.has(userId)) throw err("A user with the same id already exists.", 409, "user_already_exists");
-      const at = appwriteDate(now());
+      const at = appwriteDate(new Date());
       const user = { $id: userId, $createdAt: at, $updatedAt: at, name, email: "", prefs: {} };
       users.set(userId, user as unknown as Models.User<Models.Preferences>);
       return structuredClone(users.get(userId)!);
@@ -192,7 +174,7 @@ export function createFakeAppwrite({ now = () => new Date() } = {}) {
       if (!users.has(userId)) throw err("User with the requested ID could not be found.", 404, "user_not_found");
       const secret = `secret-${crypto.randomUUID()}`;
       sessions.set(secret, userId);
-      const expire = appwriteDate(new Date(now().getTime() + 365 * 24 * 3600 * 1000));
+      const expire = appwriteDate(new Date(Date.now() + 365 * 24 * 3600 * 1000));
       return { $id: crypto.randomUUID(), userId, secret, expire } as Models.Session;
     },
   };

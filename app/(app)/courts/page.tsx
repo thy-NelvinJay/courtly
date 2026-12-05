@@ -13,8 +13,8 @@ export default function CourtsPage() {
 }
 
 async function CourtList() {
-  await requireViewer();
-  const courts = await courtly((c) => c.listCourts());
+  const viewer = await requireViewer();
+  const courts = await courtly((c) => c.listCourts(viewer));
   if (courts.length === 0) return <p className="text-muted-foreground">No Courts yet.</p>;
   return (
     <ul className="divide-y rounded-lg border">

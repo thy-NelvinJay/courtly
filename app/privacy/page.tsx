@@ -15,7 +15,11 @@ export default function Privacy() {
         <li>The Pickup Games you host or join, and the Achievements you earn.</li>
       </ul>
       <p>
-        Your email address is used only to sign you in; Courtly does not store it with your profile.
+        Your sign-in account (your email address, and session details such as IP address and
+        device) is kept by Appwrite, the sign-in provider, only to sign you in. Your email is not
+        stored in your profile and is never shown to other Players.
+      </p>
+      <p>
         Signed-in Players can see your profile, Check-ins and Activity; you can hide your Check-ins
         from others in your profile.
       </p>

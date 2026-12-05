@@ -19,10 +19,13 @@
 
 ## Comments
 
-2026-12-05: built on `planning/courtly-mvp`. Verified locally with `next build` + `next start` against the live project: Try demo sets the httpOnly cookie and lists the 10 seeded Courts; a second Try demo signs out the first visitor; signed-out `/courts` redirects to `/` without leaking Court data. Paused handling covered by core tests only (live project can't be paused on demand). Production deploy not done yet: needs a push to GitHub.
+2026-12-05: built on `planning/courtly-mvp`. Verified locally with `next build` + `next start` against the live project: Try demo sets the httpOnly cookie and lists the 10 seeded Courts; a second Try demo signs out the first visitor; signed-out `/courts` redirects to `/` without leaking Court data. Paused handling: core tests cover recognising `project_paused`; the `redirect("/asleep")` in `lib/courtly.ts` is untested and unverified live (the project can't be paused on demand). Signed-out and paused redirects inside `<Suspense>` arrive as client-side redirects after a 200 static shell (heading and tabs only, no data). Production deploy not done yet: needs a push to GitHub.
 
 Notes for later tickets:
 - Tests use Vitest globals; never `import ... from "vitest"` (Windows lowercase-drive cwd loads a second Vitest instance).
 - Core imports use `.ts` extensions so `npm run seed` runs on plain Node 26.
+- `startDemo` takes no `now` yet; ticket 25 adds it for the staleness check.
+- Not checked live (spec Further Notes): whether queries need extra indexes, and the quota error code. The bounded-increment error code is ticket 21's job.
+- `/asleep` links to the GitHub repo only (no screenshots exist yet); the link is dead if the repo is private.
 - The in-memory fake reads columns and unique indexes from `appwrite.config.json`; it applies Appwrite's default page size of 25.
 

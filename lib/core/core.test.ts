@@ -6,6 +6,8 @@ const CSV = `name,address,lat,lng,hoops,indoor,timeZone
 "Alijis Covered Court","Alijis, Bacolod","10.63671","122.95036",1,false,Asia/Manila
 `;
 
+const viewer = { id: "demo-player", name: "Demo Player" };
+
 function setup() {
   const appwrite = createFakeAppwrite();
   return { appwrite, core: createCore(appwrite.deps) };
@@ -16,7 +18,7 @@ describe("Court Directory", () => {
     const { core } = setup();
     await core.seed(CSV);
 
-    expect(await core.listCourts()).toEqual([
+    expect(await core.listCourts(viewer)).toEqual([
       {
         id: "alijis-covered-court",
         name: "Alijis Covered Court",
@@ -47,7 +49,7 @@ describe("Seeding", () => {
     await core.seed(CSV);
     await core.seed(CSV);
 
-    expect(await core.listCourts()).toHaveLength(2);
+    expect(await core.listCourts(viewer)).toHaveLength(2);
   });
 
   it("rejects an invalid Court row and names its line", async () => {
@@ -55,7 +57,7 @@ describe("Seeding", () => {
     const bad = CSV + `"Nowhere Court","Somewhere","north","122.9",2,true,Asia/Manila\n`;
 
     await expect(core.seed(bad)).rejects.toThrow("line 4");
-    expect(await core.listCourts()).toEqual([]);
+    expect(await core.listCourts(viewer)).toEqual([]);
   });
 });
 
@@ -94,7 +96,7 @@ describe("Paused project", () => {
     const { secret } = await core.startDemo();
     appwrite.pause();
 
-    for (const attempt of [core.listCourts(), core.startDemo(), core.viewer(secret)]) {
+    for (const attempt of [core.listCourts(viewer), core.startDemo(), core.viewer(secret)]) {
       const error = await attempt.catch((e: unknown) => e);
       expect(isProjectPaused(error)).toBe(true);
     }

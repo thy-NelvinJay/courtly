@@ -1,5 +1,5 @@
 import { Account, Client, TablesDB, Users } from "node-appwrite";
-import type { Deps } from "./index.ts";
+import type { Deps } from "./core/index.ts";
 
 /** Real Appwrite services for core: admin (API key) client plus a per-cookie session client. */
 export function appwriteDeps(env = process.env): Deps {

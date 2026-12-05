@@ -133,7 +133,8 @@ A mobile-first responsive web app on the existing Next.js 16.5 + Tailwind 4 scaf
 ### Architecture
 
 - **Courtly core** (new, server-only, the one test seam). A module whose public functions are the app's use cases. Server Actions and Server Components are thin: they resolve the viewer (from the session client), read `now`, call one core function and render or revalidate. Core never reads cookies, env vars or the clock itself.
-  - Dependencies are injected as the Appwrite admin SDK services core uses (TablesDB, Users, Storage) plus a logger. Production wires the real `node-appwrite` services built from the API key; tests wire in-memory fakes.
+  - Dependencies are injected as the Appwrite admin SDK services core uses (TablesDB, Users, Storage), an `accountFor(secret)` session-client factory (so `viewer(secret)` resolves the Player inside core and is testable), plus a logger. Production wires the real `node-appwrite` services built from the API key; tests wire in-memory fakes.
+  - Signed-in-only operations take the `Viewer` as an argument, so a page cannot call them without resolving the session first.
   - Public operations (names indicative):
     - `courtsOverview(viewer, location?, now)`: Courts with distance (sorted in app; Appwrite has no distance sort), active Check-in count and named avatars, next Pickup Game.
     - `courtPage(viewer, courtId, now)`.

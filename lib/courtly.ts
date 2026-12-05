@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { appwriteDeps } from "./core/appwrite.ts";
+import { appwriteDeps } from "./appwrite.ts";
 import { createCore, isProjectPaused } from "./core/index.ts";
 
 export const SESSION_COOKIE = "courtly-session";

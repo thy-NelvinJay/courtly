@@ -1,12 +1,12 @@
 // Courtly core: the app's use cases. Server Actions and Server Components stay thin and
 // call these with the viewer and inputs; core gets the Appwrite admin services injected.
+// Server-side only, but no `server-only` import: the seed script and Vitest run it on plain
+// Node. The Next.js boundary is lib/courtly.ts.
 import { Query, type Models } from "node-appwrite";
 
 export type Deps = {
   tablesDB: {
     listRows(p: { databaseId: string; tableId: string; queries?: string[] }): Promise<Models.RowList<Models.DefaultRow>>;
-    getRow(p: { databaseId: string; tableId: string; rowId: string }): Promise<Models.DefaultRow>;
-    createRow(p: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown> }): Promise<Models.DefaultRow>;
     upsertRow(p: { databaseId: string; tableId: string; rowId: string; data?: Record<string, unknown> }): Promise<Models.DefaultRow>;
   };
   users: {
@@ -76,7 +76,7 @@ function parseCourts(csv: string): Court[] {
   const [header, ...lines] = csv.trim().split(/\r?\n/);
   const keys = csvFields(header);
   return lines.map((line, i) => {
-    const f = Object.fromEntries(csvFields(line).map((v, i) => [keys[i], v.trim()]));
+    const f = Object.fromEntries(csvFields(line).map((value, col) => [keys[col], value.trim()]));
     const lat = Number(f.lat);
     const lng = Number(f.lng);
     const valid =
@@ -147,7 +147,9 @@ export function createCore(deps: Deps) {
       }
     },
 
-    async listCourts(): Promise<Court[]> {
+    /** Signed-in only: the Viewer argument makes callers resolve the session first. */
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the argument is the gate
+    async listCourts(_viewer: Viewer): Promise<Court[]> {
       const { rows } = await tablesDB.listRows({
         databaseId: DB,
         tableId: "courts",
