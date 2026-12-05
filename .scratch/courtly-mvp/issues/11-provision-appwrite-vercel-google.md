@@ -17,4 +17,4 @@
 
 ## Comments
 
-Done 2026-12-05. Production host `courtlybuckets.vercel.app`; Google consent screen published (privacy link `/privacy`, built in 12). Seed Courts: `.scratch/courtly-mvp/seed-courts.csv`, 10 Bacolod Courts geocoded via OpenStreetMap Nominatim (coordinates at landmark/barangay level; names, hoops and indoor/outdoor are estimates, not surveyed). Suggested demo setup: visited Courts USLS Coliseum + Mandalagan Barangay Court, fake location at Estefania Covered Court. Weekly Console reminder: not confirmed by builder.
+Done 2026-12-05. Production host `courtlybuckets.vercel.app`; Google consent screen published (privacy link `/privacy`, built in 12). Seed Courts: `scripts/seed-courts.csv`, 10 Bacolod Courts geocoded via OpenStreetMap Nominatim (coordinates at landmark/barangay level; names, hoops and indoor/outdoor are estimates, not surveyed). Suggested demo setup: visited Courts USLS Coliseum + Mandalagan Barangay Court, fake location at Estefania Covered Court. Weekly Console reminder: not confirmed by builder.
