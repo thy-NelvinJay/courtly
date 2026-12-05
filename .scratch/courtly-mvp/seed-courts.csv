@@ -1,0 +1,11 @@
+name,address,lat,lng,hoops,indoor,timeZone
+"USLS Coliseum","Gallardo Street, Villamonte, Bacolod","10.67866","122.96133",2,true,Asia/Manila
+"Mandalagan Barangay Court","Barangay 7, Mandalagan, Bacolod","10.67740","122.95626",2,false,Asia/Manila
+"Estefania Covered Court","Honorata G. Manalo Drive, Estefania, Bacolod","10.69239","122.96614",2,true,Asia/Manila
+"Villamonte Barangay Court","Villamonte, Bacolod","10.66851","122.96468",2,false,Asia/Manila
+"Government Center Court","Bacolod City Government Center, Villamonte, Bacolod","10.65885","122.96658",4,false,Asia/Manila
+"UNO-R Gym","Lizares Avenue, Barangay 40, Bacolod","10.65641","122.94797",2,true,Asia/Manila
+"Taculing Barangay Court","C. V. Ramos Drive, Taculing, Bacolod","10.64933","122.94720",2,false,Asia/Manila
+"Villa Servando Court","Diamond Street, Villa Servando, Singcang-Airport, Bacolod","10.64989","122.92859",2,false,Asia/Manila
+"Alijis Covered Court","Alijis, Bacolod","10.63671","122.95036",2,true,Asia/Manila
+"Panaad Park Court","Panaad Park and Stadium, Mansilingan, Bacolod","10.62379","122.96461",4,false,Asia/Manila
