@@ -1,4 +1,4 @@
-import { createCore, isProjectPaused } from "./index.ts";
+import { createCore, DEMO_PLAYER_ID, isProjectPaused } from "./index.ts";
 import { createFakeAppwrite } from "./testing/fake-appwrite.ts";
 
 const CSV = `name,address,lat,lng,hoops,indoor,timeZone
@@ -6,19 +6,19 @@ const CSV = `name,address,lat,lng,hoops,indoor,timeZone
 "Alijis Covered Court","Alijis, Bacolod","10.63671","122.95036",1,false,Asia/Manila
 `;
 
-const viewer = { id: "demo-player", name: "Demo Player" };
+const viewer = { id: "player-1", name: "Ana" };
 
 function setup() {
   const appwrite = createFakeAppwrite();
   return { appwrite, core: createCore(appwrite.deps) };
 }
 
-describe("Court Directory", () => {
-  it("lists seeded Courts by name with their attributes", async () => {
+describe("Nearby list", () => {
+  it("lists Courts by name, without distances, when the Player's location is unknown", async () => {
     const { core } = setup();
     await core.seed(CSV);
 
-    expect(await core.listCourts(viewer)).toEqual([
+    expect(await core.courtsOverview(viewer)).toEqual([
       {
         id: "alijis-covered-court",
         name: "Alijis Covered Court",
@@ -28,6 +28,7 @@ describe("Court Directory", () => {
         hoops: 1,
         indoor: false,
         timeZone: "Asia/Manila",
+        distance: null,
       },
       {
         id: "usls-coliseum",
@@ -38,8 +39,47 @@ describe("Court Directory", () => {
         hoops: 2,
         indoor: true,
         timeZone: "Asia/Manila",
+        distance: null,
       },
     ]);
+  });
+
+  it("sorts Courts by distance from the Player's location", async () => {
+    const { core } = setup();
+    await core.seed(CSV);
+    // 0.01° of latitude north of USLS Coliseum: 6371 km × π/180 × 0.01 ≈ 1112 m
+    const location = { lat: 10.68866, lng: 122.96133 };
+
+    const courts = await core.courtsOverview(viewer, location);
+
+    expect(courts.map((c) => c.name)).toEqual(["USLS Coliseum", "Alijis Covered Court"]);
+    expect(courts[0].distance).toBeCloseTo(1112, 0);
+    expect(courts[1].distance).toBeGreaterThan(1112);
+  });
+
+  it("treats a location that is not on Earth as unknown", async () => {
+    const { core } = setup();
+    await core.seed(CSV);
+
+    for (const location of [{ lat: Number.NaN, lng: 122.9 }, { lat: 10.6, lng: 200 }]) {
+      const courts = await core.courtsOverview(viewer, location);
+      expect(courts.map((c) => [c.name, c.distance])).toEqual([
+        ["Alijis Covered Court", null],
+        ["USLS Coliseum", null],
+      ]);
+    }
+  });
+
+  it("puts the Demo Player at Estefania Covered Court, whatever location the device sends", async () => {
+    const { core } = setup();
+    await core.seed(CSV + `"Estefania Covered Court","Estefania, Bacolod","10.69239","122.96614",2,true,Asia/Manila\n`);
+    const demo = { id: DEMO_PLAYER_ID, name: "Demo Player" };
+    const nextToAlijis = { lat: 10.63671, lng: 122.95036 };
+
+    const courts = await core.courtsOverview(demo, nextToAlijis);
+
+    expect(courts.map((c) => c.name)).toEqual(["Estefania Covered Court", "USLS Coliseum", "Alijis Covered Court"]);
+    expect(courts[0].distance).toBe(0);
   });
 });
 
@@ -49,7 +89,7 @@ describe("Seeding", () => {
     await core.seed(CSV);
     await core.seed(CSV);
 
-    expect(await core.listCourts(viewer)).toHaveLength(2);
+    expect(await core.courtsOverview(viewer)).toHaveLength(2);
   });
 
   it("rejects an invalid Court row and names its line", async () => {
@@ -57,7 +97,7 @@ describe("Seeding", () => {
     const bad = CSV + `"Nowhere Court","Somewhere","north","122.9",2,true,Asia/Manila\n`;
 
     await expect(core.seed(bad)).rejects.toThrow("line 4");
-    expect(await core.listCourts(viewer)).toEqual([]);
+    expect(await core.courtsOverview(viewer)).toEqual([]);
   });
 });
 
@@ -96,7 +136,7 @@ describe("Paused project", () => {
     const { secret } = await core.startDemo();
     appwrite.pause();
 
-    for (const attempt of [core.listCourts(viewer), core.startDemo(), core.viewer(secret)]) {
+    for (const attempt of [core.courtsOverview(viewer), core.startDemo(), core.viewer(secret)]) {
       const error = await attempt.catch((e: unknown) => e);
       expect(isProjectPaused(error)).toBe(true);
     }

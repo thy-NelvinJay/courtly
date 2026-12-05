@@ -33,9 +33,28 @@ export type Court = {
 
 export type Viewer = { id: string; name: string };
 
+export type Location = { lat: number; lng: number };
+
+/** A Court with its distance in metres from the Player, or null when their location is unknown. */
+export type NearbyCourt = Court & { distance: number | null };
+
 const DB = "courtly";
 export const DEMO_PLAYER_ID = "demo-player";
 const DEMO_NAME = "Demo Player";
+/** The Demo Player's fake location: a seeded Court they have not visited (ticket 11). */
+export const DEMO_COURT_ID = "estefania-covered-court";
+
+/** False for NaN and out-of-range coordinates. */
+const onEarth = ({ lat, lng }: Location) => Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+
+/** Great-circle (haversine) distance in metres. */
+function metresBetween(a: Location, b: Location) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
+}
 
 const errorCode = (e: unknown) => (e as { code?: number } | undefined)?.code;
 
@@ -84,8 +103,7 @@ function parseCourts(csv: string): Court[] {
       f.address &&
       f.lat &&
       f.lng &&
-      Math.abs(lat) <= 90 &&
-      Math.abs(lng) <= 180 &&
+      onEarth({ lat, lng }) &&
       Number.isInteger(Number(f.hoops)) &&
       Number(f.hoops) >= 1 &&
       (f.indoor === "true" || f.indoor === "false") &&
@@ -147,15 +165,14 @@ export function createCore(deps: Deps) {
       }
     },
 
-    /** Signed-in only: the Viewer argument makes callers resolve the session first. */
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the argument is the gate
-    async listCourts(_viewer: Viewer): Promise<Court[]> {
+    /** Courts nearest first. The Demo Player is always at the demo Court, so the demo makes sense anywhere. */
+    async courtsOverview(viewer: Viewer, location?: Location): Promise<NearbyCourt[]> {
       const { rows } = await tablesDB.listRows({
         databaseId: DB,
         tableId: "courts",
         queries: [Query.orderAsc("name"), Query.limit(100)],
       });
-      return rows.map((r) => ({
+      const courts: Court[] = rows.map((r) => ({
         id: r.$id,
         name: r.name,
         address: r.address,
@@ -165,6 +182,12 @@ export function createCore(deps: Deps) {
         indoor: r.indoor,
         timeZone: r.timeZone,
       }));
+      const from = viewer.id === DEMO_PLAYER_ID ? courts.find((c) => c.id === DEMO_COURT_ID) : location;
+      // Appwrite has no distance sort, so sort here; without a location keep name order.
+      if (!from || !onEarth(from)) return courts.map((c) => ({ ...c, distance: null }));
+      return courts
+        .map((c) => ({ ...c, distance: metresBetween(from, c) }))
+        .sort((a, b) => a.distance - b.distance);
     },
   };
 }
