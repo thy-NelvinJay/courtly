@@ -12,6 +12,10 @@ export default function Privacy() {
       <ul className="list-disc space-y-1 pl-6">
         <li>Your profile: display name, photo, position, self-rated skill and home Court.</li>
         <li>Your Check-ins: which Court and when. Your GPS coordinates are checked, never stored.</li>
+        <li>
+          Not your location: it sorts Courts by distance from a cookie on your device and is never
+          stored by Courtly.
+        </li>
         <li>The Pickup Games you host or join, and the Achievements you earn.</li>
       </ul>
       <p>
