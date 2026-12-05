@@ -6,11 +6,11 @@ import { Button } from "@/components/ui/button";
 /** A form's submit button, disabled and relabelled while the form's action runs. */
 export function SubmitButton({
   children,
-  pending: pendingLabel,
+  pendingLabel,
   variant,
 }: {
   children: React.ReactNode;
-  pending: string;
+  pendingLabel: string;
   variant?: "default" | "outline";
 }) {
   const { pending } = useFormStatus();

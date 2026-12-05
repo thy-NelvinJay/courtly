@@ -147,7 +147,7 @@ A mobile-first responsive web app on the existing Next.js 16.5 + Tailwind 4 scaf
     - `refreshWorldIfStale(now)`: also called from the Google / magic-link sign-in callback.
   - Mutating operations that can award Achievements return the newly earned Achievements so the UI can toast them.
   - Errors the UI shows are returned as typed results with stable codes (e.g. `game-full`, `already-joined`, `too-far`, `location-imprecise`, `game-started`, `not-host`, `host-cannot-leave`, `invalid-input`), not thrown.
-- **Appwrite clients**: an admin client from the API key for all data access, and a per-request session client from the httpOnly session cookie used only to identify the Player. No table permissions; Row Security off; visibility rules live in core queries.
+- **Appwrite clients**: an admin client from the API key for all data access, and a per-request session client from the httpOnly session cookie used only to identify the Player and to end their own session on sign out. No table permissions; Row Security off; visibility rules live in core queries.
 - **Paused project**: any Appwrite `403 project_paused` renders a "Demo is asleep" page that makes no Appwrite calls.
 
 ### Data model

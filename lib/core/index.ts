@@ -23,7 +23,7 @@ export type Deps = {
     createMagicURLToken(p: { userId: string; email: string; url?: string }): Promise<Models.Token>;
     createSession(p: { userId: string; secret: string }): Promise<Models.Session>;
   };
-  /** Session client for one cookie secret; used only to identify the Player. */
+  /** Session client for one cookie secret: identifies the Player and ends their own session, nothing else. */
   accountFor(secret: string): {
     get(): Promise<Models.User<Models.Preferences>>;
     deleteSession(p: { sessionId: string }): Promise<object>;
@@ -45,6 +45,9 @@ export type Court = {
 export type Viewer = { id: string; name: string };
 
 export type Player = { id: string; displayName: string };
+
+/** An Appwrite session secret and when it expires, for the session cookie. */
+export type Session = { secret: string; expire: string };
 
 export type Location = { lat: number; lng: number };
 
@@ -69,8 +72,8 @@ function metresBetween(a: Location, b: Location) {
   return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 }
 
-/** Google name, else the email's local part; capped at the `displayName` column size. */
-const defaultName = (user: { name: string; email: string }) =>
+/** The name on a Player's account: Google name, else the email's local part; capped at the `displayName` column size. */
+const accountName = (user: { name: string; email: string }) =>
   (user.name.trim() || user.email.split("@")[0]).slice(0, 64);
 
 const errorCode = (e: unknown) => (e as { code?: number } | undefined)?.code;
@@ -149,7 +152,10 @@ export function createCore(deps: Deps) {
     const at = { databaseId: DB, tableId: "players", rowId: user.$id };
     const row = await tablesDB.getRow(at).catch((e) => {
       if (errorCode(e) !== 404) throw e;
-      return tablesDB.createRow({ ...at, data: { displayName: defaultName(user) } });
+      return tablesDB.createRow({ ...at, data: { displayName: accountName(user) } }).catch((e) => {
+        if (errorCode(e) !== 409) throw e;
+        return tablesDB.getRow(at); // a simultaneous first sign-in created it
+      });
     });
     return { id: row.$id, displayName: row.displayName };
   }
@@ -178,7 +184,7 @@ export function createCore(deps: Deps) {
     },
 
     /** Signs a visitor in as the shared Demo Player, signing out earlier demo visitors. */
-    async startDemo(): Promise<{ secret: string; expire: string }> {
+    async startDemo(): Promise<Session> {
       await users.deleteSessions({ userId: DEMO_PLAYER_ID });
       const { secret, expire } = await users.createSession({ userId: DEMO_PLAYER_ID });
       return { secret, expire };
@@ -195,12 +201,17 @@ export function createCore(deps: Deps) {
     async sendMagicLink(email: string, callbackUrl: string): Promise<{ ok: true } | { error: "invalid-input" }> {
       if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "invalid-input" };
       // Appwrite creates the user on first use and ignores this ID for a known email.
-      await account.createMagicURLToken({ userId: ID.unique(), email, url: callbackUrl });
+      try {
+        await account.createMagicURLToken({ userId: ID.unique(), email, url: callbackUrl });
+      } catch (e) {
+        if (errorCode(e) === 400) return { error: "invalid-input" }; // Appwrite's own email check is stricter
+        throw e;
+      }
       return { ok: true };
     },
 
     /** Exchanges a Google or magic-link token for a session, creating the Player on first sign-in. */
-    async finishSignIn(userId: string, secret: string): Promise<{ secret: string; expire: string } | null> {
+    async finishSignIn(userId: string, secret: string): Promise<Session | null> {
       // 401: used, expired or made-up token; 400: malformed IDs from a hand-edited URL.
       const session = await account.createSession({ userId, secret }).catch((e) => {
         if (errorCode(e) === 401 || errorCode(e) === 400) return null;
@@ -225,7 +236,7 @@ export function createCore(deps: Deps) {
     async viewer(secret: string): Promise<Viewer | null> {
       try {
         const user = await deps.accountFor(secret).get();
-        return { id: user.$id, name: defaultName(user) };
+        return { id: user.$id, name: accountName(user) };
       } catch (e) {
         if (errorCode(e) === 401) return null;
         throw e;

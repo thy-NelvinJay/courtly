@@ -1,13 +1,17 @@
 "use server";
 
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { courtly, SESSION_COOKIE, setSessionCookie } from "@/lib/courtly";
+import { clearSessionCookie, courtly, sessionSecret, setSessionCookie } from "@/lib/courtly";
 
-/** This deployment's origin, for sign-in return URLs; Appwrite accepts only registered hostnames. */
+/**
+ * Where sign-ins return. Appwrite accepts only registered hostnames, so production always uses
+ * its main domain (deployment URLs aren't registered); localhost uses the request's origin.
+ */
 async function origin() {
+  if (process.env.VERCEL_ENV === "production") return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
   const h = await headers();
-  return h.get("origin") ?? `https://${h.get("host")}`;
+  return h.get("origin") ?? `http://${h.get("host")}`;
 }
 
 export async function tryDemo() {
@@ -30,9 +34,8 @@ export async function sendMagicLink(_previous: MagicLinkState, form: FormData): 
 }
 
 export async function signOut() {
-  const cookieStore = await cookies();
-  const secret = cookieStore.get(SESSION_COOKIE)?.value;
+  const secret = await sessionSecret();
   if (secret) await courtly((c) => c.signOut(secret));
-  cookieStore.delete(SESSION_COOKIE);
+  await clearSessionCookie();
   redirect("/");
 }

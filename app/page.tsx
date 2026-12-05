@@ -17,7 +17,7 @@ export default function Landing() {
         </p>
       </div>
       <form action={tryDemo} className="space-y-2">
-        <SubmitButton pending="Starting demo…">Try demo</SubmitButton>
+        <SubmitButton pendingLabel="Starting demo…">Try demo</SubmitButton>
         <p className="text-center text-sm text-muted-foreground">
           No sign-up: you play as a shared Demo Player in Bacolod.
         </p>
@@ -26,7 +26,7 @@ export default function Landing() {
         <div className="space-y-3">
           <p className="text-center text-sm text-muted-foreground">Or sign in as yourself</p>
           <form action={signInWithGoogle}>
-            <SubmitButton variant="outline" pending="Opening Google…">
+            <SubmitButton variant="outline" pendingLabel="Opening Google…">
               Continue with Google
             </SubmitButton>
           </form>

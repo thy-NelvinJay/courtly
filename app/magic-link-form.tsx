@@ -33,7 +33,7 @@ export function MagicLinkForm() {
           Enter a valid email address.
         </p>
       )}
-      <SubmitButton variant="outline" pending="Sending link…">
+      <SubmitButton variant="outline" pendingLabel="Sending link…">
         Email me a sign-in link
       </SubmitButton>
     </form>

@@ -26,6 +26,11 @@ Left for the builder (needs a Google account, an inbox and a phone):
 - A Vercel preview deploy shows only "Try demo"
 - Ticket 16's location path (criterion below)
 
+Review fixes: production sign-ins always return to `VERCEL_PROJECT_PRODUCTION_URL`, so deployment-URL aliases (not registered in Appwrite) still work; a simultaneous first sign-in no longer fails on the `players` 409; Appwrite rejecting an email returns `invalid-input`. The spec now lets the session client end its own session (sign out).
+
+Note for ticket 13: `Viewer.name` is the account name (Google name or email local part), not the editable `displayName`; show the profile from the `players` row.
+
 Known risks, accepted for the MVP:
-- Login CSRF: someone can send a victim their own magic-link URL and sign the victim in as themselves. Magic links opened in another browser can't carry a state cookie, so no check.
+- Login CSRF, both flows (one shared `/auth/callback`): someone can send a victim their own sign-in URL and sign the victim in as themselves. Magic links opened in another browser can't carry a state cookie, so neither flow checks `state`.
+- Email link scanners (e.g. Outlook Safe Links) that open links can use up the single-use magic-link token; the Player then lands on `/auth/failed` and must request a new link. Fix if it bites: a confirm page with a POST button.
 - Magic links go out via the API key, which skips Appwrite's per-IP limit, so the form can be used to send many emails to one address. Add a per-email cooldown if it's abused.
