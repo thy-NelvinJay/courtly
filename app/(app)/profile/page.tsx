@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import { requireViewer } from "@/lib/courtly";
+import { signOut } from "../../actions";
+import { SubmitButton } from "../../submit-button";
 
 export default function ProfilePage() {
   return (
@@ -8,6 +10,11 @@ export default function ProfilePage() {
       <Suspense>
         <Placeholder />
       </Suspense>
+      <form action={signOut} className="mt-8">
+        <SubmitButton variant="outline" pending="Signing out…">
+          Sign out
+        </SubmitButton>
+      </form>
     </>
   );
 }

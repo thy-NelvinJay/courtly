@@ -1,6 +1,10 @@
 import Link from "next/link";
-import { tryDemo } from "./actions";
-import { TryDemoButton } from "./try-demo-button";
+import { signInWithGoogle, tryDemo } from "./actions";
+import { MagicLinkForm } from "./magic-link-form";
+import { SubmitButton } from "./submit-button";
+
+// Appwrite accepts sign-in return URLs only on localhost and production, so previews offer the demo only.
+const realSignIn = process.env.VERCEL_ENV !== "preview";
 
 export default function Landing() {
   return (
@@ -13,11 +17,22 @@ export default function Landing() {
         </p>
       </div>
       <form action={tryDemo} className="space-y-2">
-        <TryDemoButton />
+        <SubmitButton pending="Starting demo…">Try demo</SubmitButton>
         <p className="text-center text-sm text-muted-foreground">
           No sign-up: you play as a shared Demo Player in Bacolod.
         </p>
       </form>
+      {realSignIn && (
+        <div className="space-y-3">
+          <p className="text-center text-sm text-muted-foreground">Or sign in as yourself</p>
+          <form action={signInWithGoogle}>
+            <SubmitButton variant="outline" pending="Opening Google…">
+              Continue with Google
+            </SubmitButton>
+          </form>
+          <MagicLinkForm />
+        </div>
+      )}
       <Link href="/privacy" className="text-center text-sm text-muted-foreground underline">
         Privacy
       </Link>

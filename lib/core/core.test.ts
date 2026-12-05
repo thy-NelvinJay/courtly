@@ -136,6 +136,19 @@ describe("Try demo", () => {
   });
 });
 
+describe("Sign out", () => {
+  it("ends the session, for the Demo Player too", async () => {
+    const { core } = setup();
+    await core.seed(CSV);
+    const { secret } = await core.startDemo();
+
+    await core.signOut(secret);
+
+    expect(await core.viewer(secret)).toBeNull();
+    await expect(core.signOut(secret)).resolves.toBeUndefined();
+  });
+});
+
 describe("Paused project", () => {
   it("is recognised whatever the visitor was doing", async () => {
     const { appwrite, core } = setup();
@@ -148,5 +161,68 @@ describe("Paused project", () => {
       expect(isProjectPaused(error)).toBe(true);
     }
     expect(isProjectPaused(new Error("network down"))).toBe(false);
+  });
+});
+
+describe("Real sign-in", () => {
+  it("creates the Player on first sign-in, named after their Google name", async () => {
+    const { core } = setup();
+
+    const player = await core.ensurePlayer({ $id: "u1", name: "Ana Cruz", email: "ana@example.com" });
+
+    expect(player).toEqual({ id: "u1", displayName: "Ana Cruz" });
+  });
+
+  it("names a Player without a Google name after their email's local part", async () => {
+    const { core } = setup();
+
+    const player = await core.ensurePlayer({ $id: "u2", name: "", email: "ben.reyes@example.com" });
+
+    expect(player).toEqual({ id: "u2", displayName: "ben.reyes" });
+  });
+
+  it("keeps a returning Player's profile as it is", async () => {
+    const { core } = setup();
+    await core.ensurePlayer({ $id: "u1", name: "Ana Cruz", email: "ana@example.com" });
+
+    const player = await core.ensurePlayer({ $id: "u1", name: "Ana C. (new Google name)", email: "ana@example.com" });
+
+    expect(player).toEqual({ id: "u1", displayName: "Ana Cruz" });
+  });
+
+  it("signs a Player in from the magic link emailed to them", async () => {
+    const { appwrite, core } = setup();
+
+    expect(await core.sendMagicLink("ben.reyes@example.com", "https://courtly.test/auth/callback")).toEqual({ ok: true });
+    const link = new URL(appwrite.inbox("ben.reyes@example.com").at(-1)!);
+    const userId = link.searchParams.get("userId")!;
+    const session = await core.finishSignIn(userId, link.searchParams.get("secret")!);
+
+    expect(await core.viewer(session!.secret)).toEqual({ id: userId, name: "ben.reyes" });
+    // The first sign-in created the Player, so a later name doesn't replace theirs.
+    expect(await core.ensurePlayer({ $id: userId, name: "Ben R", email: "ben.reyes@example.com" })).toEqual({
+      id: userId,
+      displayName: "ben.reyes",
+    });
+  });
+
+  it("refuses a magic link that was already used or made up", async () => {
+    const { appwrite, core } = setup();
+    await core.sendMagicLink("ben.reyes@example.com", "https://courtly.test/auth/callback");
+    const link = new URL(appwrite.inbox("ben.reyes@example.com").at(-1)!);
+    const userId = link.searchParams.get("userId")!;
+    const secret = link.searchParams.get("secret")!;
+    await core.finishSignIn(userId, secret);
+
+    expect(await core.finishSignIn(userId, secret)).toBeNull();
+    expect(await core.finishSignIn(userId, "made-up")).toBeNull();
+  });
+
+  it("sends no magic link to something that isn't an email address", async () => {
+    const { appwrite, core } = setup();
+
+    for (const email of ["ben.reyes", "ben @example.com", "", `${"b".repeat(250)}@example.com`])
+      expect(await core.sendMagicLink(email, "https://courtly.test/auth/callback")).toEqual({ error: "invalid-input" });
+    expect(appwrite.inbox("ben.reyes")).toEqual([]);
   });
 });

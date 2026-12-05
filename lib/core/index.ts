@@ -2,12 +2,14 @@
 // call these with the viewer and inputs; core gets the Appwrite admin services injected.
 // Server-side only, but no `server-only` import: the seed script and Vitest run it on plain
 // Node. The Next.js boundary is lib/courtly.ts.
-import { Query, type Models } from "node-appwrite";
+import { ID, OAuthProvider, Query, type Models } from "node-appwrite";
 
 export type Deps = {
   tablesDB: {
     listRows(p: { databaseId: string; tableId: string; queries?: string[] }): Promise<Models.RowList<Models.DefaultRow>>;
     upsertRow(p: { databaseId: string; tableId: string; rowId: string; data?: Record<string, unknown> }): Promise<Models.DefaultRow>;
+    getRow(p: { databaseId: string; tableId: string; rowId: string }): Promise<Models.DefaultRow>;
+    createRow(p: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown> }): Promise<Models.DefaultRow>;
   };
   users: {
     get(p: { userId: string }): Promise<Models.User<Models.Preferences>>;
@@ -15,8 +17,17 @@ export type Deps = {
     deleteSessions(p: { userId: string }): Promise<object>;
     createSession(p: { userId: string }): Promise<Models.Session>;
   };
+  /** Admin-client Account: sign-in tokens and exchanging them for sessions. */
+  account: {
+    createOAuth2Token(p: { provider: OAuthProvider; success: string; failure: string }): Promise<string>;
+    createMagicURLToken(p: { userId: string; email: string; url?: string }): Promise<Models.Token>;
+    createSession(p: { userId: string; secret: string }): Promise<Models.Session>;
+  };
   /** Session client for one cookie secret; used only to identify the Player. */
-  accountFor(secret: string): { get(): Promise<Models.User<Models.Preferences>> };
+  accountFor(secret: string): {
+    get(): Promise<Models.User<Models.Preferences>>;
+    deleteSession(p: { sessionId: string }): Promise<object>;
+  };
   log(message: string, error?: unknown): void;
 };
 
@@ -32,6 +43,8 @@ export type Court = {
 };
 
 export type Viewer = { id: string; name: string };
+
+export type Player = { id: string; displayName: string };
 
 export type Location = { lat: number; lng: number };
 
@@ -55,6 +68,10 @@ function metresBetween(a: Location, b: Location) {
     Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
   return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 }
+
+/** Google name, else the email's local part; capped at the `displayName` column size. */
+const defaultName = (user: { name: string; email: string }) =>
+  (user.name.trim() || user.email.split("@")[0]).slice(0, 64);
 
 const errorCode = (e: unknown) => (e as { code?: number } | undefined)?.code;
 
@@ -123,7 +140,20 @@ function parseCourts(csv: string): Court[] {
 }
 
 export function createCore(deps: Deps) {
-  const { tablesDB, users } = deps;
+  const { tablesDB, users, account } = deps;
+
+  /** Creates the Player's `players` row on first sign-in; email is never stored. */
+  async function ensurePlayer(
+    user: Pick<Models.User<Models.Preferences>, "$id" | "name" | "email">,
+  ): Promise<Player> {
+    const at = { databaseId: DB, tableId: "players", rowId: user.$id };
+    const row = await tablesDB.getRow(at).catch((e) => {
+      if (errorCode(e) !== 404) throw e;
+      return tablesDB.createRow({ ...at, data: { displayName: defaultName(user) } });
+    });
+    return { id: row.$id, displayName: row.displayName };
+  }
+
   return {
     /** Writes the seed Courts (idempotent: fixed IDs from the Court name). */
     async seed(csv: string) {
@@ -154,11 +184,48 @@ export function createCore(deps: Deps) {
       return { secret, expire };
     },
 
+    ensurePlayer,
+
+    /** Google's consent page; Google returns to `callbackUrl` with `userId` and `secret`, or to `failureUrl`. */
+    googleSignInUrl(callbackUrl: string, failureUrl: string): Promise<string> {
+      return account.createOAuth2Token({ provider: OAuthProvider.Google, success: callbackUrl, failure: failureUrl });
+    },
+
+    /** Emails a sign-in link that returns to `callbackUrl` with `userId` and `secret`. */
+    async sendMagicLink(email: string, callbackUrl: string): Promise<{ ok: true } | { error: "invalid-input" }> {
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "invalid-input" };
+      // Appwrite creates the user on first use and ignores this ID for a known email.
+      await account.createMagicURLToken({ userId: ID.unique(), email, url: callbackUrl });
+      return { ok: true };
+    },
+
+    /** Exchanges a Google or magic-link token for a session, creating the Player on first sign-in. */
+    async finishSignIn(userId: string, secret: string): Promise<{ secret: string; expire: string } | null> {
+      // 401: used, expired or made-up token; 400: malformed IDs from a hand-edited URL.
+      const session = await account.createSession({ userId, secret }).catch((e) => {
+        if (errorCode(e) === 401 || errorCode(e) === 400) return null;
+        throw e;
+      });
+      if (!session) return null;
+      await ensurePlayer(await users.get({ userId }));
+      return { secret: session.secret, expire: session.expire };
+    },
+
+    /** Ends this session only; one that has already ended is fine. */
+    async signOut(secret: string): Promise<void> {
+      await deps
+        .accountFor(secret)
+        .deleteSession({ sessionId: "current" })
+        .catch((e) => {
+          if (errorCode(e) !== 401) throw e;
+        });
+    },
+
     /** The signed-in Player for a session secret, or null if the session is not valid. */
     async viewer(secret: string): Promise<Viewer | null> {
       try {
         const user = await deps.accountFor(secret).get();
-        return { id: user.$id, name: user.name };
+        return { id: user.$id, name: defaultName(user) };
       } catch (e) {
         if (errorCode(e) === 401) return null;
         throw e;

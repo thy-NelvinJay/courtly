@@ -20,6 +20,17 @@ export async function courtly<T>(run: (core: Core) => Promise<T>): Promise<T> {
   }
 }
 
+/** Keeps an Appwrite session secret in the httpOnly session cookie. Server Actions and Route Handlers only. */
+export async function setSessionCookie({ secret, expire }: { secret: string; expire: string }) {
+  (await cookies()).set(SESSION_COOKIE, secret, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "lax",
+    path: "/",
+    expires: new Date(expire),
+  });
+}
+
 /** The signed-in Player; signed-out visitors go to the landing page. */
 export async function requireViewer() {
   const secret = (await cookies()).get(SESSION_COOKIE)?.value;
