@@ -67,6 +67,8 @@ export function createFakeAppwrite() {
   const tables = new Map<string, Map<string, Row>>();
   const users = new Map<string, Models.User<Models.Preferences>>();
   const sessions = new Map<string, string>(); // secret -> userId
+  const tokens = new Map<string, string>(); // sign-in token secret -> userId
+  const outbox: { email: string; link: string }[] = [];
   let paused = false;
   let sequence = 0;
 
@@ -147,6 +149,18 @@ export function createFakeAppwrite() {
       guard();
       return write(tableId, rowId, data, rowsOf(tableId).get(rowId));
     },
+    async getRow({ tableId, rowId }) {
+      guard();
+      const row = rowsOf(tableId).get(rowId);
+      if (!row) throw err("Row with the requested ID could not be found.", 404, "row_not_found");
+      return structuredClone(row);
+    },
+    async createRow({ tableId, rowId, data }) {
+      guard();
+      if (rowsOf(tableId).has(rowId))
+        throw err("Row with the requested ID already exists.", 409, "row_already_exists");
+      return write(tableId, rowId, data);
+    },
   };
 
   const usersService: Deps["users"] = {
@@ -159,9 +173,7 @@ export function createFakeAppwrite() {
     async create({ userId, name = "" }) {
       guard();
       if (users.has(userId)) throw err("A user with the same id already exists.", 409, "user_already_exists");
-      const at = appwriteDate(new Date());
-      const user = { $id: userId, $createdAt: at, $updatedAt: at, name, email: "", prefs: {} };
-      users.set(userId, user as unknown as Models.User<Models.Preferences>);
+      newUser(userId, name, "");
       return structuredClone(users.get(userId)!);
     },
     async deleteSessions({ userId }) {
@@ -172,25 +184,73 @@ export function createFakeAppwrite() {
     async createSession({ userId }) {
       guard();
       if (!users.has(userId)) throw err("User with the requested ID could not be found.", 404, "user_not_found");
-      const secret = `secret-${crypto.randomUUID()}`;
-      sessions.set(secret, userId);
-      const expire = appwriteDate(new Date(Date.now() + 365 * 24 * 3600 * 1000));
-      return { $id: crypto.randomUUID(), userId, secret, expire } as Models.Session;
+      return newSession(userId);
     },
   };
 
-  const accountFor: Deps["accountFor"] = (secret) => ({
-    async get() {
+  const newUser = (userId: string, name: string, email: string) => {
+    const at = appwriteDate(new Date());
+    const user = { $id: userId, $createdAt: at, $updatedAt: at, name, email, prefs: {} };
+    users.set(userId, user as unknown as Models.User<Models.Preferences>);
+  };
+  const newSession = (userId: string) => {
+    const secret = `secret-${crypto.randomUUID()}`;
+    sessions.set(secret, userId);
+    const expire = appwriteDate(new Date(Date.now() + 365 * 24 * 3600 * 1000));
+    return { $id: crypto.randomUUID(), userId, secret, expire } as Models.Session;
+  };
+
+  const account: Deps["account"] = {
+    async createOAuth2Token({ provider, success }) {
+      guard();
+      return `https://fake-appwrite.test/oauth2/${provider}?success=${encodeURIComponent(success)}`;
+    },
+    async createMagicURLToken({ userId, email, url }) {
+      guard();
+      const known = [...users.values()].find((u) => u.email === email);
+      if (!known) newUser(userId, "", email);
+      const id = known?.$id ?? userId;
+      const secret = `token-${crypto.randomUUID()}`;
+      tokens.set(secret, id);
+      const link = new URL(url!);
+      link.searchParams.set("userId", id);
+      link.searchParams.set("secret", secret);
+      outbox.push({ email, link: link.href });
+      return { $id: crypto.randomUUID(), userId: id, secret: "" } as Models.Token;
+    },
+    async createSession({ userId, secret }) {
+      guard();
+      if (tokens.get(secret) !== userId) throw err("Invalid token passed in the request.", 401, "user_invalid_token");
+      tokens.delete(secret);
+      return newSession(userId);
+    },
+  };
+
+  const accountFor: Deps["accountFor"] = (secret) => {
+    const signedIn = () => {
       guard();
       const userId = sessions.get(secret);
       if (!userId)
         throw err("User (role: guests) missing scopes ([\"account\"])", 401, "general_unauthorized_scope");
-      return structuredClone(users.get(userId)!);
-    },
-  });
+      return userId;
+    };
+    return {
+      async get() {
+        return structuredClone(users.get(signedIn())!);
+      },
+      async deleteSession({ sessionId }) {
+        if (sessionId !== "current") throw new Error("fake-appwrite: only the current session can be deleted");
+        signedIn();
+        sessions.delete(secret);
+        return {};
+      },
+    };
+  };
 
   return {
-    deps: { tablesDB, users: usersService, accountFor, log: () => {} } satisfies Deps,
+    deps: { tablesDB, users: usersService, account, accountFor, log: () => {} } satisfies Deps,
+    /** Links the fake "emailed" to an address, oldest first. */
+    inbox: (email: string) => outbox.filter((m) => m.email === email).map((m) => m.link),
     /** Every later call fails with Appwrite's `403 project_paused`. */
     pause: () => {
       paused = true;

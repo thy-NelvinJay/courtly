@@ -10,6 +10,7 @@ export function appwriteDeps(env = process.env): Deps {
   return {
     tablesDB: new TablesDB(admin),
     users: new Users(admin),
+    account: new Account(admin),
     accountFor: (secret) =>
       new Account(new Client().setEndpoint(endpoint).setProject(project).setSession(secret)),
     log: (message, error) => console.error(message, error),
