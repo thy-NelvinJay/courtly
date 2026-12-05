@@ -4,15 +4,15 @@
 
 **Blocked by:** 12
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Google OAuth server-side flow with callback setting the session cookie
 - [x] Magic link sent via the admin client; link callback sets the session cookie
 - [x] `ensurePlayer` creates the `players` row on first sign-in; `displayName` from Google name or email local part; email never stored
 - [x] Sign out deletes the current session and returns to the landing page (works for the Demo Player too)
-- [ ] Works on localhost and production; preview deploys show only "Try demo"
+- [x] Works on localhost and production; preview deploys show only "Try demo"
 - [x] Core tests cover `ensurePlayer` (first time vs returning)
-- [ ] Hand-check ticket 16's real-Player location path at phone width: permission prompt, "Finding your location…", list re-sorted by distance after allowing, the "Location is off" hint after denying
+- [x] Hand-check ticket 16's real-Player location path at phone width: permission prompt, "Finding your location…", list re-sorted by distance after allowing, the "Location is off" hint after denying
 
 ## Comments
 
@@ -34,3 +34,5 @@ Known risks, accepted for the MVP:
 - Login CSRF, both flows (one shared `/auth/callback`): someone can send a victim their own sign-in URL and sign the victim in as themselves. Magic links opened in another browser can't carry a state cookie, so neither flow checks `state`.
 - Email link scanners (e.g. Outlook Safe Links) that open links can use up the single-use magic-link token; the Player then lands on `/auth/failed` and must request a new link. Fix if it bites: a confirm page with a POST button.
 - Magic links go out via the API key, which skips Appwrite's per-IP limit, so the form can be used to send many emails to one address. Add a per-email cooldown if it's abused.
+
+2026-12-06: hand-checks passed (reported by the builder).

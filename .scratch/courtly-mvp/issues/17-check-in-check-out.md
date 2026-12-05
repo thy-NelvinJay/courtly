@@ -4,14 +4,14 @@
 
 **Blocked by:** 16
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Server accepts only distance ≤ 200m and reported accuracy ≤ 200m; errors `too-far` and `location-imprecise` ("Location too imprecise, try again"); Demo Player exempt; coordinates never stored
 - [x] One active Check-in: a new one sets `endsAt = now` on the old, then creates a row with `endsAt = now + 2h` and `hidden` copied from `players.hideCheckIns`
 - [x] Check out sets `endsAt = now`; "here now" = `endsAt > now`
 - [x] Button disabled while submitting; disabled with an enable-location hint when permission is denied
 - [x] Core tests cover distance/accuracy, Demo exemption, one active Check-in, expiry via `now`, check-out
-- [ ] Hand-check at phone width (no browser in the agent session): Try demo, tap Check in, row flips to Check out with "1 here now" and the avatar, tap Check out; as a real Player, the permission prompt, a too-far or imprecise message, and the disabled button with "Allow location access to Check in" after denying
+- [x] Hand-check at phone width (no browser in the agent session): Try demo, tap Check in, row flips to Check out with "1 here now" and the avatar, tap Check out; as a real Player, the permission prompt, a too-far or imprecise message, and the disabled button with "Allow location access to Check in" after denying
 
 ## Comments
 
@@ -22,3 +22,5 @@ UI: each Court row shows up to 3 initials avatars (photos come in ticket 14) and
 Verified against the live project with a script through core: Check in, here now with avatar, Check in elsewhere ends the first, unknown and malformed Court IDs give `invalid-input`, a far real Player gets `too-far`, Check out clears it, all without new indexes on `checkIns`. `next build` + `next start` with a demo session rendered the row's "1 here now", avatar and Check out (cleaned up afterwards).
 
 Note for ticket 18: reuse `CheckIn` from `app/(app)/courts/check-in.tsx`; core's naming rule (`hidden = false` or the viewer) already lives in `courtsOverview`.
+
+2026-12-06: hand-checks passed (reported by the builder).
