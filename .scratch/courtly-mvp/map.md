@@ -43,6 +43,7 @@ A buildable MVP spec for Courtly: every decision needed to build Authentication,
 - [Which Achievements ship in the MVP, and what triggers each?](issues/03-achievement-catalogue.md): six one-time, never-revoked count Achievements (Check-ins, distinct Courts, Joins, hosted); checked after each action, retroactive; toast + Activity; profile shows full catalogue with progress; Demo Player starts one short of two.
 - [Where does the Next.js app run, and how does the browser reach Appwrite Free?](issues/07-hosting-topology.md): Vercel Hobby `sin1` on `*.vercel.app` + Appwrite Free SGP, one project; server-only Appwrite access, no domain; weekly Console visit, "Demo is asleep" page on `project_paused`; project rebuilt from `appwrite.config.json` + seed; public-read photo bucket, uploads via Server Action; exact platform hostnames, previews demo-only.
 - [What is the data model for the MVP on Appwrite?](issues/02-domain-data-model.md): six tables with plain ID refs, admin client only, no permissions; Activity derived at read time; Check-ins permanent with `endsAt` + `hidden` copy (no cleanup Function); overbooking via bounded `spotsTaken` increment in a transaction; Achievement counts on demand.
+- [How should the core loop look and flow on a phone?](issues/04-core-loop-ux.md): Nearby list home with inline Check in + next-game Join (1 tap each); row opens Court page; map is a toggle; tabs Courts / Feed / Profile; Demo Player gets a fake location at a seeded Court.
 
 ## Not yet specified
 
