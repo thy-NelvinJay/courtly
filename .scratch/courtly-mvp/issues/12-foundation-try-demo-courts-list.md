@@ -4,7 +4,7 @@
 
 **Blocked by:** 11
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] shadcn/ui initialised with Base UI primitives; Geist font variable set to `--font-sans`; `.dark` class dark mode
 - [x] `appwrite.config.json` defines all six tables, columns and indexes from the spec plus the public-read bucket; applied with `appwrite push all`
@@ -15,11 +15,11 @@
 - [x] Signed-out visitors cannot reach signed-in pages
 - [x] Any Appwrite `403 project_paused` renders a "Demo is asleep" page that makes no Appwrite calls
 - [x] Public `/privacy` page (signed-out reachable, no Appwrite calls): what Courtly stores (display name, photo, position, skill, home Court, Check-ins without GPS coordinates, Joins, Achievements), that email is not stored, sign-in via Google / magic link. Linked from the Google OAuth consent screen
-- [ ] `vercel.json` pins `sin1`; `engines.node` is `26.x`; production deploy works and "Try demo" works there
+- [x] `vercel.json` pins `sin1`; `engines.node` is `26.x`; production deploy works and "Try demo" works there
 
 ## Comments
 
-2026-12-05: built on `planning/courtly-mvp`. Verified locally with `next build` + `next start` against the live project: Try demo sets the httpOnly cookie and lists the 10 seeded Courts; a second Try demo signs out the first visitor; signed-out `/courts` redirects to `/` without leaking Court data. Paused handling: core tests cover recognising `project_paused`; the `redirect("/asleep")` in `lib/courtly.ts` is untested and unverified live (the project can't be paused on demand). Signed-out and paused redirects inside `<Suspense>` arrive as client-side redirects after a 200 static shell (heading and tabs only, no data). Production deploy not done yet: needs a push to GitHub.
+2026-12-05: built on `planning/courtly-mvp`. Verified locally with `next build` + `next start` against the live project: Try demo sets the httpOnly cookie and lists the 10 seeded Courts; a second Try demo signs out the first visitor; signed-out `/courts` redirects to `/` without leaking Court data. Paused handling: core tests cover recognising `project_paused`; the `redirect("/asleep")` in `lib/courtly.ts` is untested and unverified live (the project can't be paused on demand). Signed-out and paused redirects inside `<Suspense>` arrive as client-side redirects after a 200 static shell (heading and tabs only, no data). Production deploy done 2026-12-05 (merged to `main`): Try demo on `courtlybuckets.vercel.app` sets the session cookie and lists the seeded Courts.
 
 Notes for later tickets:
 - Tests use Vitest globals; never `import ... from "vitest"` (Windows lowercase-drive cwd loads a second Vitest instance).
