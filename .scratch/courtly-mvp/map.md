@@ -41,6 +41,7 @@ A buildable MVP spec for Courtly: every decision needed to build Authentication,
 - [What are the edge-case rules for Check-ins and Pickup Games?](issues/05-checkin-game-rules.md): one active Check-in (new one ends old), fixed 2h, GPS needs distance and accuracy ≤ 200m; Host is first Join, games lock at start, no waitlist/editing/overlap check; max 2–20, ≤14 days ahead, Court time zone; un-Join deletes its Activity, endings produce none.
 - [What exactly does the Activity feed show, and to whom?](issues/06-feed-rules.md): four Activity types; hide toggle hides all own Check-ins from others (anonymous count on Court); cancelled games badged, no new Activity; newest first, 20/page; not live (no Realtime/polling); signed-in only; feed + profile only.
 - [Which Achievements ship in the MVP, and what triggers each?](issues/03-achievement-catalogue.md): six one-time, never-revoked count Achievements (Check-ins, distinct Courts, Joins, hosted); checked after each action, retroactive; toast + Activity; profile shows full catalogue with progress; Demo Player starts one short of two.
+- [Where does the Next.js app run, and how does the browser reach Appwrite Free?](issues/07-hosting-topology.md): Vercel Hobby `sin1` on `*.vercel.app` + Appwrite Free SGP, one project; server-only Appwrite access, no domain; weekly Console visit, "Demo is asleep" page on `project_paused`; project rebuilt from `appwrite.config.json` + seed; public-read photo bucket, uploads via Server Action; exact platform hostnames, previews demo-only.
 
 ## Not yet specified
 
