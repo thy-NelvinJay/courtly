@@ -13,7 +13,7 @@ A single basketball location with one address (a park or gym); hoop count and in
 _Avoid_: Venue, location, hoop
 
 **Check-in**:
-A **Player**'s claim to be physically present at a **Court** right now; verified by proximity and ending by manual check-out or automatic expiry.
+A **Player**'s claim to be physically present at a **Court** right now; verified by proximity and ending by manual check-out, automatic expiry, or a new Check-in elsewhere. A Player has at most one at a time.
 _Avoid_: Visit, presence
 
 **Pickup Game**:
@@ -25,7 +25,7 @@ A shared, pre-seeded **Player** that portfolio visitors use without signing up; 
 _Avoid_: Guest, test user
 
 **Host**:
-The **Player** who created a **Pickup Game** and may cancel it.
+The **Player** who created a **Pickup Game** and may cancel it; counts as its first **Join** and can leave only by cancelling.
 _Avoid_: Organizer, owner
 
 **Join**:
@@ -33,7 +33,7 @@ A **Player**'s commitment to attend a **Pickup Game**, taking one of its spots.
 _Avoid_: Signup, registration
 
 **Activity**:
-A feed entry recording a **Check-in**, a **Pickup Game** created or joined, or an **Achievement** earned, visible to all **Players**.
+A feed entry recording a **Check-in**, a **Pickup Game** created or joined, or an **Achievement** earned, visible to signed-in **Players**; a Player may hide their Check-in Activity from others.
 _Avoid_: Post, event, update
 
 **Achievement**:

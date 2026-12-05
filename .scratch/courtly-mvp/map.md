@@ -38,6 +38,8 @@ A buildable MVP spec for Courtly: every decision needed to build Authentication,
 - [Does Appwrite cover the Courtly MVP, and how?](issues/01-appwrite-capability-fit.md): yes; native auth/SSR/geo/row security; workarounds for Check-in expiry (`expiresAt` + scheduled Function) and browser Realtime auth; 200m check server-side only; Free tier tight for a live pilot (project now portfolio on Free).
 - [How does a portfolio stay live on Appwrite Free?](issues/08-appwrite-free-portfolio.md): pause prevented only by opening the project in the Console weekly; custom API subdomain allowed on Free (needs an owned domain); cached reads still count; API-key calls bypass rate limits; Demo Player sign-in works via `users.createSession` with no password.
 - [Do shadcn/ui and MapLibre fit Next.js 16 + Tailwind 4, and which free tiles?](issues/09-ui-map-stack-fit.md): yes; shadcn builds with two post-init fixes (font variable, class-based dark mode); `react-map-gl/maplibre` + `maplibre-gl` 6 with `setWorkerUrl`; OpenFreeMap tiles.
+- [What are the edge-case rules for Check-ins and Pickup Games?](issues/05-checkin-game-rules.md): one active Check-in (new one ends old), fixed 2h, GPS needs distance and accuracy ≤ 200m; Host is first Join, games lock at start, no waitlist/editing/overlap check; max 2–20, ≤14 days ahead, Court time zone; un-Join deletes its Activity, endings produce none.
+- [What exactly does the Activity feed show, and to whom?](issues/06-feed-rules.md): four Activity types; hide toggle hides all own Check-ins from others (anonymous count on Court); cancelled games badged, no new Activity; newest first, 20/page; not live (no Realtime/polling); signed-in only; feed + profile only.
 
 ## Not yet specified
 
@@ -51,6 +53,9 @@ A buildable MVP spec for Courtly: every decision needed to build Authentication,
 - Following Players or Courts.
 - Court Suggestions and admin approval (portfolio: all Courts seeded).
 - Notifications (game reminders, cancellation notices).
+- Live feed updates (Realtime or polling; decided in [What exactly does the Activity feed show, and to whom?](issues/06-feed-rules.md)).
+- Public feed preview for signed-out visitors (same ticket).
 - Moderation and reporting tooling.
 - 18+ age gate.
 - City scoping of the feed (one global feed).
+- Self-serve account deletion (portfolio has few real accounts; decided in [What are the edge-case rules for Check-ins and Pickup Games?](issues/05-checkin-game-rules.md)).
