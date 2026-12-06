@@ -229,7 +229,7 @@ export function createFakeAppwrite() {
     const next = (row[column] as number) + sign * value;
     if (max !== undefined && next > max)
       throw err(`Attribute value exceeds maximum limit: ${max}`, 400, "attribute_limit_exceeded");
-    // shortcut: the live error for passing `min` is unconfirmed (core's decrement never does); assumed symmetrical.
+    // shortcut: the live error for passing `min` is assumed symmetrical with `max`, probe the live project if core ever relies on it.
     if (min !== undefined && next < min)
       throw err(`Attribute value exceeds minimum limit: ${min}`, 400, "attribute_limit_exceeded");
     write(tableId, rowId, { [column]: next }, row);

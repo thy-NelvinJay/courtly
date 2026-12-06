@@ -83,6 +83,9 @@ export type Game = {
   hosting: boolean;
 };
 
+/** The outcome of a Join, leave or cancel. */
+export type GameResult = { ok: true } | { error: GameError };
+
 /** Why a Join, leave or cancel was refused. */
 export type GameError =
   | "invalid-input"
@@ -265,12 +268,17 @@ export function createCore(deps: Deps) {
     timeZone: r.timeZone,
   });
 
-  /** The Court, or null for an unknown ID (404) or a malformed one from a hand-made request (400). */
-  async function findCourt(courtId: string): Promise<Court | null> {
-    return tablesDB.getRow({ databaseId: DB, tableId: "courts", rowId: courtId }).then(toCourt, (e) => {
+  /** The row, or null for an unknown ID (404) or a malformed one from a hand-made request (400). */
+  async function getRowOrNull(tableId: string, rowId: string) {
+    return tablesDB.getRow({ databaseId: DB, tableId, rowId }).catch((e) => {
       if (errorCode(e) === 404 || errorCode(e) === 400) return null;
       throw e;
     });
+  }
+
+  async function findCourt(courtId: string): Promise<Court | null> {
+    const row = await getRowOrNull("courts", courtId);
+    return row && toCourt(row);
   }
 
   /** Players by ID (duplicates fine), skipping the read when there are none. */
@@ -309,17 +317,16 @@ export function createCore(deps: Deps) {
     };
   }
 
-  /** The Pickup Game row, or null for an unknown or malformed ID. */
-  async function findGame(gameId: string) {
-    return tablesDB.getRow({ databaseId: DB, tableId: "games", rowId: gameId }).catch((e) => {
-      if (errorCode(e) === 404 || errorCode(e) === 400) return null;
-      throw e;
-    });
-  }
+  /** Join, leave and cancel are open until a Pickup Game starts or is cancelled. */
+  const isOpen = (game: Models.DefaultRow, now: Date) => !game.cancelled && new Date(game.startsAt) > now;
 
-  /** Why a Pickup Game's roster is frozen (Join, leave and cancel all lock), or null if it isn't. */
-  const frozen = (game: Models.DefaultRow, now: Date): GameError | null =>
-    game.cancelled ? "game-cancelled" : new Date(game.startsAt) <= now ? "game-started" : null;
+  /** The Pickup Game row if Join, leave and cancel are still open on it, else why not. */
+  async function openGame(gameId: string, now: Date): Promise<Models.DefaultRow | GameError> {
+    const game = await getRowOrNull("games", gameId);
+    if (!game) return "invalid-input";
+    if (!isOpen(game, now)) return game.cancelled ? "game-cancelled" : "game-started";
+    return game;
+  }
 
   /** Upcoming and on-now Pickup Games rows (at every Court, or only at `onlyAt`), soonest first. */
   async function currentGames(now: Date, onlyAt?: string) {
@@ -467,8 +474,9 @@ export function createCore(deps: Deps) {
         currentGames(now),
       ]);
       // A row's next Pickup Game is one the viewer can still Join: not started, not cancelled.
-      const joinable = games.filter((g) => new Date(g.startsAt) > now && !g.cancelled);
-      const nextIds = [...new Set(rows.map((r) => joinable.find((g) => g.courtId === r.$id)?.$id).filter((id) => id !== undefined))];
+      const nextByCourt = new Map<string, Models.DefaultRow>();
+      for (const g of games) if (isOpen(g, now) && !nextByCourt.has(g.courtId)) nextByCourt.set(g.courtId, g); // soonest first
+      const nextIds = [...nextByCourt.values()].map((g) => g.$id);
       const { rows: myJoins } = nextIds.length
         ? await tablesDB.listRows({
             databaseId: DB,
@@ -477,7 +485,7 @@ export function createCore(deps: Deps) {
           })
         : { rows: [] };
       const courts = rows.map((r) => {
-        const next = joinable.find((g) => g.courtId === r.$id);
+        const next = nextByCourt.get(r.$id);
         const joined = !!next && myJoins.some((j) => j.gameId === next.$id);
         return { ...toCourt(r), ...hereAt(r.$id), nextGame: next ? toGame(next, now, viewer, joined) : null };
       });
@@ -520,15 +528,13 @@ export function createCore(deps: Deps) {
     },
 
     /** Takes a spot in a Pickup Game; the spot count can't pass `maxPlayers`, even under simultaneous Joins. */
-    async joinGame(viewer: Viewer, gameId: string, now: Date): Promise<{ ok: true } | { error: GameError }> {
-      const game = await findGame(gameId);
-      if (!game) return { error: "invalid-input" };
-      const locked = frozen(game, now);
-      if (locked) return { error: locked };
+    async joinGame(viewer: Viewer, gameId: string, now: Date): Promise<GameResult> {
+      const game = await openGame(gameId, now);
+      if (typeof game === "string") return { error: game };
       const { $id: transactionId } = await tablesDB.createTransaction();
       await tablesDB.createOperations({
         transactionId,
-        // Join first: replayed in order, so an existing Join reports already-joined before a full game reports game-full.
+        // Join first: replayed in order, so an existing Join reports already-joined before a full Pickup Game reports game-full.
         operations: [
           {
             action: "create",
@@ -559,11 +565,9 @@ export function createCore(deps: Deps) {
     },
 
     /** Gives up the Player's spot; not leaving is fine. The Host can't leave, only cancel. */
-    async leaveGame(viewer: Viewer, gameId: string, now: Date): Promise<{ ok: true } | { error: GameError }> {
-      const game = await findGame(gameId);
-      if (!game) return { error: "invalid-input" };
-      const locked = frozen(game, now);
-      if (locked) return { error: locked };
+    async leaveGame(viewer: Viewer, gameId: string, now: Date): Promise<GameResult> {
+      const game = await openGame(gameId, now);
+      if (typeof game === "string") return { error: game };
       if (game.hostId === viewer.id) return { error: "host-cannot-leave" };
       const { rows } = await tablesDB.listRows({
         databaseId: DB,
@@ -572,29 +576,32 @@ export function createCore(deps: Deps) {
       });
       if (!rows.length) return { ok: true };
       const { $id: transactionId } = await tablesDB.createTransaction();
-      await tablesDB.createOperations({
-        transactionId,
-        operations: [
-          { action: "delete", databaseId: DB, tableId: "joins", rowId: rows[0].$id }, // no `data`: live Appwrite rejects an object here
-          {
-            action: "decrement",
-            databaseId: DB,
-            tableId: "games",
-            rowId: gameId,
-            data: { column: "spotsTaken", value: 1, min: 1 }, // the Host's spot stays taken
-          },
-        ],
-      });
-      await tablesDB.updateTransaction({ transactionId, commit: true });
+      try {
+        await tablesDB.createOperations({
+          transactionId,
+          operations: [
+            { action: "delete", databaseId: DB, tableId: "joins", rowId: rows[0].$id }, // no `data`: live Appwrite rejects an object here
+            {
+              action: "decrement",
+              databaseId: DB,
+              tableId: "games",
+              rowId: gameId,
+              data: { column: "spotsTaken", value: 1, min: 1 }, // the Host's spot stays taken
+            },
+          ],
+        });
+        await tablesDB.updateTransaction({ transactionId, commit: true });
+      } catch (e) {
+        // A simultaneous leave already deleted the Join (live reports it when staging or committing); nothing was written.
+        if (errorCode(e) !== 404) throw e;
+      }
       return { ok: true };
     },
 
     /** Calls off a Pickup Game before it starts; Host only. Joins stay (they still count toward Achievements). */
-    async cancelGame(viewer: Viewer, gameId: string, now: Date): Promise<{ ok: true } | { error: GameError }> {
-      const game = await findGame(gameId);
-      if (!game) return { error: "invalid-input" };
-      const locked = frozen(game, now);
-      if (locked) return { error: locked };
+    async cancelGame(viewer: Viewer, gameId: string, now: Date): Promise<GameResult> {
+      const game = await openGame(gameId, now);
+      if (typeof game === "string") return { error: game };
       if (game.hostId !== viewer.id) return { error: "not-host" };
       await tablesDB.updateRow({ databaseId: DB, tableId: "games", rowId: gameId, data: { cancelled: true } });
       return { ok: true };

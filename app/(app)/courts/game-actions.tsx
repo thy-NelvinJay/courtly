@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { cancelGame, joinGame, leaveGame } from "@/app/actions";
 import { Button } from "@/components/ui/button";
-import type { Game, GameError } from "@/lib/core";
+import type { Game, GameError, GameResult } from "@/lib/core";
 
 const ERRORS: Record<GameError, string> = {
   "game-full": "Game full",
@@ -24,7 +24,7 @@ export function GameActions({ game, inline = false }: { game: Game; inline?: boo
   const [error, setError] = useState<string>();
   if (game.cancelled || game.state === "on-now") return null;
 
-  const run = (change: (gameId: string) => Promise<{ ok: true } | { error: GameError }>) =>
+  const run = (change: (gameId: string) => Promise<GameResult>) =>
     startTransition(async () => {
       const result = await change(game.id);
       setError("error" in result ? ERRORS[result.error] : undefined);
