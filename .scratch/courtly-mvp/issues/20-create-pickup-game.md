@@ -4,14 +4,14 @@
 
 **Blocked by:** 18
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Form: Court-local date and time, max players 2–20, optional skill level; converted to UTC with `Temporal` (add a minimal type declaration if TypeScript lacks one)
 - [x] Rejects start in the past or more than 14 days ahead (`invalid-input`)
 - [x] One transaction: game with `spotsTaken = 1` plus Host's Join with `isHost = true`
 - [x] Games list shows upcoming and on now (start to start + 2h); past games hidden from the list; times labelled with the Court's time zone; skill level shown
 - [x] Core tests cover limits, time zone conversion (including DST if the zone has it), transaction, game states
-- [ ] Hand-check at phone width (no browser in the agent session): open "Create a Pickup Game" on a Court page, submit tomorrow evening with a skill level; the game appears with "(Host)" and the form says "Pickup Game created."; the Court row shows "Next game"; a time earlier today shows the error message
+- [x] Hand-check at phone width (no browser in the agent session): open "Create a Pickup Game" on a Court page, submit tomorrow evening with a skill level; the game appears with "(Host)" and the form says "Pickup Game created."; the Court row shows "Next game"; a time earlier today shows the error message
 
 ## Comments
 
@@ -24,3 +24,5 @@ UI: the Court page lists Pickup Games ("Mon, Dec 7, 6:00 PM GMT+8", "On now", pl
 Verified against the live project: `createGame` with the Demo Player committed the game and Join in one transaction (no index needed on `games` or `joins`), a 30-player game was refused, and `courtPage` and `courtsOverview` read it back. `next build` + `next start` rendered it on the Court page and the row. The test game and its Join were deleted afterwards.
 
 Note for ticket 21: a row's next Pickup Game can be one that is on now (already started, so Join is locked), and a cancelled one still shows in the list and on the row; decide what the inline Join targets and how cancelled games appear. The fake's transactions support only `create`; add staged `incrementRowColumn` and deletes for Join and leave.
+
+2026-12-06: hand-check passed (reported by the builder).

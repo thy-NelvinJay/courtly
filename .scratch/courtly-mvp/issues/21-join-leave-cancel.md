@@ -12,3 +12,7 @@
 - [ ] Inline Join on the Court row's next game; Join/Leave/Cancel on the Court page
 - [ ] Bound-failure error code confirmed against the live project; fake updated to match
 - [ ] Core tests cover full game, double Join, race (bound), started lock, Host rules
+
+## Comments
+
+2026-12-06: decided with the builder: the Court row's inline Join targets the next Pickup Game that has not started (and is not cancelled), not one that is on now, so the row's Join is always usable. The row may still show an on-now game separately.
