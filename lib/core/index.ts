@@ -11,6 +11,9 @@ export type Deps = {
     getRow(p: { databaseId: string; tableId: string; rowId: string }): Promise<Models.DefaultRow>;
     createRow(p: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown> }): Promise<Models.DefaultRow>;
     updateRow(p: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown> }): Promise<Models.DefaultRow>;
+    createTransaction(p?: { ttl?: number }): Promise<Models.Transaction>;
+    createOperations(p: { transactionId: string; operations?: object[] }): Promise<Models.Transaction>;
+    updateTransaction(p: { transactionId: string; commit?: boolean; rollback?: boolean }): Promise<Models.Transaction>;
   };
   users: {
     get(p: { userId: string }): Promise<Models.User<Models.Preferences>>;
@@ -61,8 +64,27 @@ export type Reading = Location & { accuracy: number };
  */
 export type HereNow = { hereNow: number; named: Player[]; hiddenCount: number; checkedIn: boolean };
 
-/** A Court with its distance in metres from the Player, or null when their location is unknown. */
-export type NearbyCourt = Court & HereNow & { distance: number | null };
+/** A Pickup Game form's input; `date` and `time` are the Court's local "YYYY-MM-DD" and "HH:MM". */
+export type NewGame = { courtId: string; date: string; time: string; maxPlayers: number; skillLevel?: string };
+
+/** An upcoming or on-now Pickup Game; `startsAt` is UTC ISO. */
+export type Game = {
+  id: string;
+  startsAt: string;
+  maxPlayers: number;
+  spotsTaken: number;
+  skillLevel: string | null;
+  state: "upcoming" | "on-now";
+};
+
+/** A Pickup Game with its Players, the Host first. */
+export type GameWithRoster = Game & { roster: (Player & { isHost: boolean })[] };
+
+/**
+ * A Court with its distance in metres from the Player (null when their location is unknown)
+ * and its next upcoming or on-now Pickup Game.
+ */
+export type NearbyCourt = Court & HereNow & { distance: number | null; nextGame: Game | null };
 
 const DB = "courtly";
 export const DEMO_PLAYER_ID = "demo-player";
@@ -76,6 +98,21 @@ const isDemo = (viewer: Viewer) => viewer.id === DEMO_PLAYER_ID;
 const running = (now: Date) => Query.greaterThan("endsAt", now.toISOString());
 
 const CHECK_IN_HOURS = 2;
+/** A Pickup Game is "on now" for this long after it starts, then past. */
+const GAME_HOURS = 2;
+const GAME_MAX_DAYS_AHEAD = 14;
+const SKILL_LEVELS = ["beginner", "intermediate", "advanced"];
+
+/** The UTC start of a Court-local "YYYY-MM-DD" date and "HH:MM" time, or null if either is malformed or not a real date. */
+function localStart(date: string, time: string, timeZone: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return null;
+  try {
+    // Wall-clock times skipped or repeated by daylight saving resolve as Temporal's "compatible" default.
+    return new Date(Temporal.PlainDateTime.from(`${date}T${time}`, { overflow: "reject" }).toZonedDateTime(timeZone).epochMilliseconds);
+  } catch {
+    return null; // RangeError: e.g. 30 February or 25:00
+  }
+}
 /** Both the furthest a Player may be from the Court and the worst GPS accuracy accepted. */
 const CHECK_IN_METRES = 200;
 
@@ -241,6 +278,58 @@ export function createCore(deps: Deps) {
     };
   }
 
+  /** Upcoming and on-now Pickup Games rows (at every Court, or only at `onlyAt`), soonest first. */
+  async function currentGames(now: Date, onlyAt?: string) {
+    const { rows } = await tablesDB.listRows({
+      databaseId: DB,
+      tableId: "games",
+      queries: [
+        ...(onlyAt ? [Query.equal("courtId", onlyAt)] : []),
+        Query.greaterThan("startsAt", new Date(now.getTime() - GAME_HOURS * 3600_000).toISOString()),
+        Query.orderAsc("startsAt"),
+        // shortcut: the first 100 current games across all Courts; query per Court if a city ever has more.
+        Query.limit(100),
+      ],
+    });
+    return rows;
+  }
+
+  const toGame = (g: Models.DefaultRow, now: Date): Game => ({
+    id: g.$id,
+    startsAt: new Date(g.startsAt).toISOString(),
+    maxPlayers: g.maxPlayers,
+    spotsTaken: g.spotsTaken,
+    skillLevel: g.skillLevel ?? null,
+    state: new Date(g.startsAt) <= now ? "on-now" : "upcoming",
+  });
+
+  /** A Court's upcoming and on-now Pickup Games, soonest first, with rosters. */
+  async function gamesAt(courtId: string, now: Date): Promise<GameWithRoster[]> {
+    const games = await currentGames(now, courtId);
+    if (!games.length) return [];
+    const { rows: joins } = await tablesDB.listRows({
+      databaseId: DB,
+      tableId: "joins",
+      queries: [Query.equal("gameId", games.map((g) => g.$id)), Query.orderAsc("$createdAt"), Query.limit(100 * 20)], // 20 Players max each
+    });
+    const playerIds = [...new Set(joins.map((j) => j.playerId))];
+    const { rows: players } = await tablesDB.listRows({
+      databaseId: DB,
+      tableId: "players",
+      queries: [Query.equal("$id", playerIds), Query.limit(playerIds.length)],
+    });
+    return games.map((g) => ({
+      ...toGame(g, now),
+      roster: joins
+        .filter((j) => j.gameId === g.$id)
+        .sort((a, b) => Number(b.isHost) - Number(a.isHost))
+        .flatMap((j) => {
+          const p = players.find((p) => p.$id === j.playerId);
+          return p ? [{ id: p.$id, displayName: p.displayName, isHost: j.isHost }] : [];
+        }),
+    }));
+  }
+
   return {
     /** Writes the seed Courts (idempotent: fixed IDs from the Court name). */
     async seed(csv: string) {
@@ -331,11 +420,15 @@ export function createCore(deps: Deps) {
       location: Location | undefined,
       now: Date,
     ): Promise<{ courts: NearbyCourt[]; usesDeviceLocation: boolean }> {
-      const [{ rows }, hereAt] = await Promise.all([
+      const [{ rows }, hereAt, games] = await Promise.all([
         tablesDB.listRows({ databaseId: DB, tableId: "courts", queries: [Query.orderAsc("name"), Query.limit(100)] }),
         whoIsHere(viewer, now),
+        currentGames(now),
       ]);
-      const courts = rows.map((r) => ({ ...toCourt(r), ...hereAt(r.$id) }));
+      const courts = rows.map((r) => {
+        const next = games.find((g) => g.courtId === r.$id);
+        return { ...toCourt(r), ...hereAt(r.$id), nextGame: next ? toGame(next, now) : null };
+      });
       const demo = isDemo(viewer);
       const from = demo ? courts.find((c) => c.id === DEMO_COURT_ID) : location;
       if (demo && !from) deps.log(`Demo Court "${DEMO_COURT_ID}" is not seeded; listing Courts by name`);
@@ -352,9 +445,54 @@ export function createCore(deps: Deps) {
       viewer: Viewer,
       courtId: string,
       now: Date,
-    ): Promise<{ court: Court & HereNow; usesDeviceLocation: boolean } | null> {
-      const [court, hereAt] = await Promise.all([findCourt(courtId), whoIsHere(viewer, now, courtId)]);
-      return court && { court: { ...court, ...hereAt(court.id) }, usesDeviceLocation: !isDemo(viewer) };
+    ): Promise<{ court: Court & HereNow; games: GameWithRoster[]; usesDeviceLocation: boolean } | null> {
+      const [court, hereAt, games] = await Promise.all([
+        findCourt(courtId),
+        whoIsHere(viewer, now, courtId),
+        gamesAt(courtId, now),
+      ]);
+      return court && { court: { ...court, ...hereAt(court.id) }, games, usesDeviceLocation: !isDemo(viewer) };
+    },
+
+    /** Creates a Pickup Game with the Player as Host and first Join, in one transaction. */
+    async createGame(viewer: Viewer, input: NewGame, now: Date): Promise<{ ok: true } | { error: "invalid-input" }> {
+      const { maxPlayers, skillLevel } = input;
+      if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > 20) return { error: "invalid-input" };
+      if (skillLevel !== undefined && !SKILL_LEVELS.includes(skillLevel)) return { error: "invalid-input" };
+      const court = await findCourt(input.courtId);
+      const startsAt = court && localStart(input.date, input.time, court.timeZone);
+      const latest = now.getTime() + GAME_MAX_DAYS_AHEAD * 24 * 3600_000;
+      if (!startsAt || startsAt <= now || startsAt.getTime() > latest) return { error: "invalid-input" };
+      const gameId = ID.unique();
+      const { $id: transactionId } = await tablesDB.createTransaction();
+      await tablesDB.createOperations({
+        transactionId,
+        operations: [
+          {
+            action: "create",
+            databaseId: DB,
+            tableId: "games",
+            rowId: gameId,
+            data: {
+              courtId: court.id,
+              hostId: viewer.id,
+              startsAt: startsAt.toISOString(),
+              maxPlayers,
+              ...(skillLevel && { skillLevel }),
+              spotsTaken: 1,
+            },
+          },
+          {
+            action: "create",
+            databaseId: DB,
+            tableId: "joins",
+            rowId: ID.unique(),
+            data: { gameId, playerId: viewer.id, isHost: true },
+          },
+        ],
+      });
+      await tablesDB.updateTransaction({ transactionId, commit: true });
+      return { ok: true };
     },
 
     /** Checks the Player in at a Court for 2h. The reading is checked, never stored. */

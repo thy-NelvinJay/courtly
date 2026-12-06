@@ -6,6 +6,8 @@ import { Avatar } from "@/components/avatar";
 import { courtly, requireViewer } from "@/lib/courtly";
 import { CheckIn } from "../check-in";
 import { courtFacts } from "../court-facts";
+import { formatGameStart, localDate } from "../game-time";
+import { CreateGameForm } from "./create-game-form";
 
 export default function CourtPage({ params }: { params: Promise<{ courtId: string }> }) {
   return (
@@ -25,9 +27,10 @@ export default function CourtPage({ params }: { params: Promise<{ courtId: strin
 
 async function CourtDetail({ courtId }: { courtId: string }) {
   const viewer = await requireViewer();
-  const page = await courtly((c) => c.courtPage(viewer, courtId, new Date()));
+  const now = new Date();
+  const page = await courtly((c) => c.courtPage(viewer, courtId, now));
   if (!page) notFound();
-  const { court, usesDeviceLocation } = page;
+  const { court, games, usesDeviceLocation } = page;
   return (
     // Bottom padding keeps the fixed Check in bar from covering the last of the page.
     <div className="pb-20">
@@ -47,6 +50,43 @@ async function CourtDetail({ courtId }: { courtId: string }) {
           ))}
           {court.hiddenCount > 0 && <li className="text-sm text-muted-foreground">+{court.hiddenCount} hidden</li>}
         </ul>
+      </section>
+
+      <section className="mt-6">
+        <h2 className="mb-2 font-semibold">Pickup Games</h2>
+        {games.length === 0 && <p className="text-sm text-muted-foreground">No Pickup Games coming up.</p>}
+        <ul className="space-y-3">
+          {games.map((g) => (
+            <li key={g.id} className="rounded-lg border p-3">
+              <p className="font-medium">
+                {formatGameStart(g.startsAt, court.timeZone)}
+                {g.state === "on-now" && <span className="ml-2 text-sm text-primary">On now</span>}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {g.spotsTaken}/{g.maxPlayers} players
+                {g.skillLevel && <span className="capitalize"> · {g.skillLevel}</span>}
+              </p>
+              <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                {g.roster.map((p) => (
+                  <li key={p.id} className="flex items-center gap-1.5">
+                    <Avatar player={p} />
+                    {p.displayName}
+                    {p.isHost && <span className="text-muted-foreground">(Host)</span>}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm font-medium">Create a Pickup Game</summary>
+          <CreateGameForm
+            courtId={court.id}
+            timeZone={court.timeZone}
+            minDate={localDate(now, court.timeZone)}
+            maxDate={localDate(new Date(now.getTime() + 14 * 24 * 3600_000), court.timeZone)}
+          />
+        </details>
       </section>
 
       {/* Always just above the bottom tabs: 57px is their height (see tabs.tsx). */}

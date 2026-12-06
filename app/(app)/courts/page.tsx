@@ -6,6 +6,7 @@ import { courtly, requireViewer } from "@/lib/courtly";
 import type { Player } from "@/lib/core";
 import { CheckIn } from "./check-in";
 import { courtFacts } from "./court-facts";
+import { formatGameStart } from "./game-time";
 import { DeviceLocation } from "./device-location";
 import { fromLocationCookie, LOCATION_COOKIE } from "./location-cookie";
 
@@ -62,6 +63,13 @@ async function CourtList() {
                 {courtFacts(court)}
                 {court.distance !== null && ` · ${formatDistance(court.distance)}`}
               </p>
+              {court.nextGame && (
+                <p className="text-sm">
+                  {court.nextGame.state === "on-now" ? "On now" : "Next game"}:{" "}
+                  {formatGameStart(court.nextGame.startsAt, court.timeZone)} · {court.nextGame.spotsTaken}/
+                  {court.nextGame.maxPlayers} players
+                </p>
+              )}
             </Link>
             <CheckIn courtId={court.id} checkedIn={court.checkedIn} needsLocation={usesDeviceLocation}>
               <HereNowSummary count={court.hereNow} named={court.named} />

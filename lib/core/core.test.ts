@@ -47,6 +47,7 @@ describe("Nearby list", () => {
         named: [],
         hiddenCount: 0,
         checkedIn: false,
+        nextGame: null,
       },
       {
         id: "usls-coliseum",
@@ -62,6 +63,7 @@ describe("Nearby list", () => {
         named: [],
         hiddenCount: 0,
         checkedIn: false,
+        nextGame: null,
       },
     ]);
   });
@@ -318,10 +320,120 @@ describe("Court page", () => {
         hiddenCount: 0,
         checkedIn: false,
       },
+      games: [],
       usesDeviceLocation: true,
     });
     expect((await core.courtPage(demo, "alijis-covered-court", NOW))?.usesDeviceLocation).toBe(false);
     expect(await core.courtPage(viewer, "no-such-court", NOW)).toBeNull();
+  });
+});
+
+describe("Pickup Games", () => {
+  // NOW is 18:00 on 6 Dec in Manila (UTC+8, no daylight saving).
+  const tomorrowEvening = { courtId: "usls-coliseum", date: "2026-12-07", time: "18:00", maxPlayers: 10 };
+
+  it("lists a new Pickup Game at the Court's local time, with the Host on the roster", async () => {
+    const { core } = await checkInSetup();
+
+    expect(await core.createGame(viewer, { ...tomorrowEvening, skillLevel: "intermediate" }, NOW)).toEqual({ ok: true });
+
+    expect((await core.courtPage(ben, "usls-coliseum", NOW))?.games).toEqual([
+      {
+        id: expect.any(String),
+        startsAt: "2026-12-07T10:00:00.000Z",
+        maxPlayers: 10,
+        spotsTaken: 1,
+        skillLevel: "intermediate",
+        state: "upcoming",
+        roster: [{ id: viewer.id, displayName: "Ana Cruz", isHost: true }],
+      },
+    ]);
+  });
+  it("accepts a start up to 14 days ahead with 2 to 20 players, and rejects anything else", async () => {
+    const { core } = await checkInSetup();
+    const invalid = { error: "invalid-input" };
+
+    for (const bad of [
+      { date: "2026-12-06", time: "18:00" }, // now, not in the future
+      { date: "2026-12-06", time: "17:59" }, // past
+      { date: "2026-12-20", time: "18:01" }, // a minute past 14 days ahead
+      { maxPlayers: 1 },
+      { maxPlayers: 21 },
+      { maxPlayers: 2.5 },
+      { skillLevel: "pro" },
+      { date: "2026-02-30" },
+      { date: "7 Dec", time: "6pm" },
+      { time: "18:00:00Z" },
+      { courtId: "no-such-court" },
+    ])
+      expect(await core.createGame(viewer, { ...tomorrowEvening, ...bad }, NOW), JSON.stringify(bad)).toEqual(invalid);
+    expect((await core.courtPage(viewer, "usls-coliseum", NOW))?.games).toEqual([]);
+
+    for (const good of [
+      { date: "2026-12-06", time: "18:01", maxPlayers: 2 },
+      { date: "2026-12-20", time: "18:00", maxPlayers: 20 }, // exactly 14 days ahead
+    ])
+      expect(await core.createGame(viewer, { ...tomorrowEvening, ...good }, NOW)).toEqual({ ok: true });
+    const games = (await core.courtPage(viewer, "usls-coliseum", NOW))!.games;
+    expect(games.map((g) => [g.startsAt, g.maxPlayers, g.skillLevel])).toEqual([
+      ["2026-12-06T10:01:00.000Z", 2, null],
+      ["2026-12-20T10:00:00.000Z", 20, null],
+    ]);
+  });
+  it("converts the Court's local time to UTC across a daylight saving change", async () => {
+    const { core } = await checkInSetup();
+    await core.seed(CSV + `"Rucker Park","155th St, New York","40.82963","-73.93648",6,false,America/New_York
+`);
+    const beforeChange = new Date("2027-03-10T12:00:00.000Z"); // US clocks go forward on 14 Mar 2027
+    const at = (date: string) => ({ courtId: "rucker-park", date, time: "18:00", maxPlayers: 10 });
+
+    await core.createGame(viewer, at("2027-03-13"), beforeChange);
+    await core.createGame(viewer, at("2027-03-15"), beforeChange);
+
+    expect((await core.courtPage(viewer, "rucker-park", beforeChange))?.games.map((g) => g.startsAt)).toEqual([
+      "2027-03-13T23:00:00.000Z", // 18:00 EST, UTC-5
+      "2027-03-15T22:00:00.000Z", // 18:00 EDT, UTC-4
+    ]);
+  });
+  it("creates neither the game nor the Host's Join when the transaction fails", async () => {
+    const { appwrite, core } = await checkInSetup();
+    appwrite.failNextCommit();
+
+    await expect(core.createGame(viewer, tomorrowEvening, NOW)).rejects.toThrow();
+
+    expect((await core.courtPage(viewer, "usls-coliseum", NOW))?.games).toEqual([]);
+  });
+
+  it("shows a game as upcoming, then on now for 2 hours from its start, then drops it", async () => {
+    const { core } = await checkInSetup();
+    await core.createGame(viewer, { ...tomorrowEvening, date: "2026-12-06", time: "19:00" }, NOW); // 1h from NOW
+    const start = NOW.getTime() + 3600_000;
+    const statesAt = async (ms: number) =>
+      (await core.courtPage(viewer, "usls-coliseum", new Date(ms)))?.games.map((g) => g.state);
+
+    expect(await statesAt(start - 1)).toEqual(["upcoming"]);
+    expect(await statesAt(start)).toEqual(["on-now"]);
+    expect(await statesAt(start + 2 * 3600_000 - 1)).toEqual(["on-now"]);
+    expect(await statesAt(start + 2 * 3600_000)).toEqual([]);
+  });
+  it("shows each Court row's next game with players and max", async () => {
+    const { core } = await checkInSetup();
+    await core.createGame(viewer, { ...tomorrowEvening, date: "2026-12-08", maxPlayers: 12 }, NOW);
+    await core.createGame(ben, { ...tomorrowEvening, skillLevel: "beginner" }, NOW);
+
+    const { courts } = await core.courtsOverview(viewer, undefined, NOW);
+
+    expect(Object.fromEntries(courts.map((c) => [c.name, c.nextGame]))).toEqual({
+      "Alijis Covered Court": null,
+      "USLS Coliseum": {
+        id: expect.any(String),
+        startsAt: "2026-12-07T10:00:00.000Z",
+        maxPlayers: 10,
+        spotsTaken: 1,
+        skillLevel: "beginner",
+        state: "upcoming",
+      },
+    });
   });
 });
 
