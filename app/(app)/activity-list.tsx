@@ -7,6 +7,7 @@ import { Avatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import type { Activity, ActivityPage } from "@/lib/core";
 import { formatCourtTime } from "./courts/game-time";
+import { LocalTime } from "./local-time";
 
 const VERB = { "check-in": "checked in at", created: "created a Pickup Game at", joined: "joined a Pickup Game at" };
 
@@ -14,23 +15,36 @@ function ActivityItem({ activity: a }: { activity: Activity }) {
   return (
     <li className="flex gap-3 py-3">
       <Avatar player={a.player} />
-      <div className="min-w-0 text-sm">
-        <p>
-          <span className="font-medium">{a.player.displayName}</span> {VERB[a.kind]}{" "}
-          <Link href={`/courts/${a.court.id}`} className="font-medium underline-offset-2 hover:underline">
-            {a.court.name}
-          </Link>
-        </p>
-        {a.game && (
-          <p className="text-muted-foreground">
-            Starts {formatCourtTime(a.game.startsAt, a.court.timeZone)}
-            {a.game.cancelled && <span className="ml-2 text-destructive">Cancelled</span>}
+      {a.kind === "achievement" ? (
+        <div className="min-w-0 text-sm">
+          <p>
+            <span className="font-medium">{a.player.displayName}</span> earned{" "}
+            <span className="font-medium">{a.achievement.name}</span>
           </p>
-        )}
-        <p className="text-xs text-muted-foreground">
-          <time dateTime={a.at}>{formatCourtTime(a.at, a.court.timeZone)}</time>
-        </p>
-      </div>
+          <p className="text-muted-foreground">{a.achievement.description}</p>
+          <p className="text-xs text-muted-foreground">
+            <LocalTime at={a.at} />
+          </p>
+        </div>
+      ) : (
+        <div className="min-w-0 text-sm">
+          <p>
+            <span className="font-medium">{a.player.displayName}</span> {VERB[a.kind]}{" "}
+            <Link href={`/courts/${a.court.id}`} className="font-medium underline-offset-2 hover:underline">
+              {a.court.name}
+            </Link>
+          </p>
+          {a.game && (
+            <p className="text-muted-foreground">
+              Starts {formatCourtTime(a.game.startsAt, a.court.timeZone)}
+              {a.game.cancelled && <span className="ml-2 text-destructive">Cancelled</span>}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            <time dateTime={a.at}>{formatCourtTime(a.at, a.court.timeZone)}</time>
+          </p>
+        </div>
+      )}
     </li>
   );
 }

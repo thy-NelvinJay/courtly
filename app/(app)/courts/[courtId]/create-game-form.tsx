@@ -1,9 +1,10 @@
 "use client";
 
 import { useActionState } from "react";
-import { createGame } from "@/app/actions";
+import { createGame, type CreateGameState } from "@/app/actions";
 import { SubmitButton } from "@/app/submit-button";
 import { Input } from "@/components/ui/input";
+import { toastEarned } from "../../toast-earned";
 
 /** Date and time are the Court's local time; `minDate` and `maxDate` bound the date picker to the next 14 days. */
 export function CreateGameForm({
@@ -17,7 +18,11 @@ export function CreateGameForm({
   minDate: string;
   maxDate: string;
 }) {
-  const [state, action] = useActionState(createGame, null);
+  const [state, action] = useActionState(async (previous: CreateGameState, form: FormData) => {
+    const result = await createGame(previous, form);
+    if (result && "ok" in result) toastEarned(result.earned);
+    return result;
+  }, null);
   return (
     <form action={action} className="mt-3 space-y-3">
       <input type="hidden" name="courtId" value={courtId} />

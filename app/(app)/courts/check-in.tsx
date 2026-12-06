@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { checkIn, checkOut } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import type { Reading } from "@/lib/core";
+import { toastEarned } from "../toast-earned";
 
 const ERRORS = {
   "too-far": "Get within 200 m of this Court to Check in",
@@ -55,6 +56,7 @@ export function CheckIn({
     startTransition(async () => {
       const result = await checkIn(courtId, reading);
       setMessage("error" in result ? ERRORS[result.error] : undefined);
+      if ("ok" in result) toastEarned(result.earned);
     });
 
   function onClick() {

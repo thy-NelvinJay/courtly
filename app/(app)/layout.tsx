@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Toaster } from "@/components/ui/sonner";
 import { TabBar, Tabs } from "./tabs";
 
 export default function SignedInLayout({ children }: { children: React.ReactNode }) {
@@ -9,6 +10,8 @@ export default function SignedInLayout({ children }: { children: React.ReactNode
       <Suspense fallback={<TabBar pathname="" />}>
         <Tabs />
       </Suspense>
+      {/* Top, clear of the bottom tab bar. */}
+      <Toaster position="top-center" />
     </div>
   );
 }

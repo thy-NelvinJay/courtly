@@ -54,17 +54,26 @@ export type Player = { id: string; displayName: string };
 export type Session = { secret: string; expire: string };
 
 /**
- * A feed entry: a Check-in, a Pickup Game created, or a Join (never the Host's own). `at` is when it
- * happened; `game` is null for a Check-in.
+ * A feed entry: a Check-in, a Pickup Game created, a Join (never the Host's own), or an Achievement
+ * earned. `at` is when it happened; `game` is null for a Check-in.
  */
-export type Activity = {
-  id: string;
-  kind: "check-in" | "created" | "joined";
-  at: string;
-  player: Player;
-  court: Pick<Court, "id" | "name" | "timeZone">;
-  game: { id: string; startsAt: string; cancelled: boolean } | null;
-};
+export type Activity = { id: string; at: string; player: Player } & (
+  | {
+      kind: "check-in" | "created" | "joined";
+      court: Pick<Court, "id" | "name" | "timeZone">;
+      game: { id: string; startsAt: string; cancelled: boolean } | null;
+    }
+  | { kind: "achievement"; achievement: Achievement }
+);
+
+/** A milestone from the fixed catalogue, awarded once and never revoked. */
+export type Achievement = { key: string; name: string; description: string };
+
+/**
+ * An Achievement as shown on a profile: `earnedAt` is when it was awarded (null if not yet), and
+ * `progress` the Player's count toward it, such as "7/10 Check-ins".
+ */
+export type AchievementProgress = Achievement & { earnedAt: string | null; progress: string };
 
 /** One page of Activity, newest first; pass `nextCursor` back for the next page (null on the last). */
 export type ActivityPage = { activities: Activity[]; nextCursor: string | null };
@@ -99,8 +108,8 @@ export type Game = {
   hosting: boolean;
 };
 
-/** The outcome of a Join, leave or cancel. */
-export type GameResult = { ok: true } | { error: GameError };
+/** The outcome of a Join, leave or cancel; a Join lists the Achievements it earned. */
+export type GameResult = { ok: true; earned?: Achievement[] } | { error: GameError };
 
 /** Why a Join, leave or cancel was refused. */
 export type GameError =
@@ -143,6 +152,26 @@ const MAX_PLAYERS = 20;
 const PAGE_SIZE = 20;
 const SKILL_LEVELS = ["beginner", "intermediate", "advanced"] as const;
 export type SkillLevel = (typeof SKILL_LEVELS)[number];
+
+/** What an Achievement counts, across the Player's full history. */
+type Count = "checkIns" | "courts" | "joins" | "hosted";
+const COUNT_UNITS: Record<Count, string> = {
+  checkIns: "Check-ins",
+  courts: "Courts",
+  joins: "Joins",
+  hosted: "Pickup Games hosted",
+};
+/** Distinct Courts are counted only up to this, the most any Achievement needs. */
+const COURTS_TO_HOP = 3;
+/** The Achievement catalogue; earned once `count` reaches `target`. */
+const ACHIEVEMENTS: (Achievement & { count: Count; target: number })[] = [
+  { key: "first-bucket", name: "First Bucket", description: "Checked in for the first time", count: "checkIns", target: 1 },
+  { key: "regular", name: "Regular", description: "Checked in 10 times", count: "checkIns", target: 10 },
+  { key: "court-hopper", name: "Court Hopper", description: "Checked in at 3 different Courts", count: "courts", target: COURTS_TO_HOP },
+  { key: "next-up", name: "Next Up", description: "Joined your first Pickup Game", count: "joins", target: 1 },
+  { key: "run-it-back", name: "Run It Back", description: "Joined 10 Pickup Games", count: "joins", target: 10 },
+  { key: "shot-caller", name: "Shot Caller", description: "Hosted your first Pickup Game", count: "hosted", target: 1 },
+];
 
 /** The UTC start of a Court-local "YYYY-MM-DD" date and "HH:MM" time, or null if either is malformed or not a real date. */
 function localStart(date: string, time: string, timeZone: string): Date | null {
@@ -315,6 +344,70 @@ export function createCore(deps: Deps) {
     return (await rowsByIds("players", ids)).map((p) => ({ id: p.$id, displayName: p.displayName }));
   }
 
+  /** The Player's `achievements` rows (at most one per catalogue key). */
+  async function earnedRows(playerId: string) {
+    const { rows } = await tablesDB.listRows({ databaseId: DB, tableId: "achievements", queries: [Query.equal("playerId", playerId)] });
+    return rows;
+  }
+
+  /** Everything Achievements count, from the Player's full history; Joins include the Host's own and cancelled Pickup Games. */
+  async function countsOf(playerId: string): Promise<Record<Count, number>> {
+    const total = (tableId: string, column: string) =>
+      tablesDB
+        .listRows({ databaseId: DB, tableId, queries: [Query.equal(column, playerId), Query.limit(1)] })
+        .then((r) => r.total);
+    // Each probe finds a Court not seen yet, so this counts distinct Courts up to COURTS_TO_HOP.
+    async function courts() {
+      const seen: string[] = [];
+      while (seen.length < COURTS_TO_HOP) {
+        const { rows } = await tablesDB.listRows({
+          databaseId: DB,
+          tableId: "checkIns",
+          // One notEqual per Court, ANDed: Appwrite's notEqual may take a single value only.
+          queries: [Query.equal("playerId", playerId), ...seen.map((id) => Query.notEqual("courtId", id)), Query.limit(1)],
+        });
+        if (!rows.length) break;
+        seen.push(rows[0].courtId);
+      }
+      return seen.length;
+    }
+    const [checkIns, joins, hosted, distinctCourts] = await Promise.all([
+      total("checkIns", "playerId"),
+      total("joins", "playerId"),
+      total("games", "hostId"),
+      courts(),
+    ]);
+    return { checkIns, courts: distinctCourts, joins, hosted };
+  }
+
+  /**
+   * Awards every Achievement the Player has newly reached and returns them. Runs after each Check-in,
+   * Join and Pickup Game created; as counts cover the full history, a failed run is caught up by the next.
+   */
+  async function awardAchievements(playerId: string): Promise<Achievement[]> {
+    try {
+      const earned = await earnedRows(playerId);
+      const unearned = ACHIEVEMENTS.filter((a) => !earned.some((r) => r.achievementKey === a.key));
+      if (!unearned.length) return [];
+      const counts = await countsOf(playerId);
+      const awarded: Achievement[] = [];
+      for (const { key, name, description, count, target } of unearned) {
+        if (counts[count] < target) continue;
+        try {
+          await tablesDB.createRow({ databaseId: DB, tableId: "achievements", rowId: ID.unique(), data: { playerId, achievementKey: key } });
+          awarded.push({ key, name, description });
+        } catch (e) {
+          if (errorCode(e) !== 409) throw e; // a simultaneous action awarded it
+        }
+      }
+      return awarded;
+    } catch (e) {
+      // The action itself succeeded, so don't fail it.
+      deps.log(`Awarding Achievements to ${playerId} failed`, e);
+      return [];
+    }
+  }
+
   /**
    * A page of Activity, everyone's or one Player's (`playerId`). Each kind is its own query, newest
    * first; merged, the newest PAGE_SIZE are kept. Check-ins hidden by their Player show only to that Player.
@@ -332,15 +425,17 @@ export function createCore(deps: Deps) {
     const by = (column: string) => (playerId ? [Query.equal(column, playerId)] : []);
     const shownCheckIns =
       playerId === viewer.id ? [] : playerId ? [Query.equal("hidden", false)] : [Query.or([Query.equal("hidden", false), Query.equal("playerId", viewer.id)])];
-    const [checkIns, created, joins] = await Promise.all([
+    const [checkIns, created, joins, achievements] = await Promise.all([
       list("checkIns", ...by("playerId"), ...shownCheckIns),
       list("games", ...by("hostId")),
       list("joins", ...by("playerId"), Query.equal("isHost", false)), // the Host's Join is the "created" Activity
+      list("achievements", ...by("playerId")), // shown even when earned by a hidden Check-in
     ]);
     const merged = [
       ...checkIns.map((r) => ({ kind: "check-in" as const, row: r, playerId: r.playerId, courtId: r.courtId, gameId: null })),
       ...created.map((r) => ({ kind: "created" as const, row: r, playerId: r.hostId, courtId: r.courtId, gameId: r.$id })),
       ...joins.map((r) => ({ kind: "joined" as const, row: r, playerId: r.playerId, courtId: null, gameId: r.gameId })),
+      ...achievements.map((r) => ({ kind: "achievement" as const, row: r, playerId: r.playerId, courtId: null, gameId: null })),
     ].sort((a, b) => Date.parse(b.row.$createdAt) - Date.parse(a.row.$createdAt));
     const items = merged.slice(0, PAGE_SIZE);
 
@@ -354,6 +449,11 @@ export function createCore(deps: Deps) {
     ]);
     const activities = items.flatMap((i): Activity[] => {
       const player = players.find((p) => p.id === i.playerId);
+      if (i.kind === "achievement") {
+        const a = ACHIEVEMENTS.find((a) => a.key === i.row.achievementKey);
+        if (!player || !a) return [];
+        return [{ id: `${i.kind}:${i.row.$id}`, kind: i.kind, at: i.row.$createdAt, player, achievement: { key: a.key, name: a.name, description: a.description } }];
+      }
       const court = courts.find((c) => c.$id === courtOf(i));
       const game = i.gameId ? (games.get(i.gameId) ?? "gone") : null;
       if (!player || !court || game === "gone") return []; // a row whose Player, Court or Pickup Game is gone
@@ -584,6 +684,18 @@ export function createCore(deps: Deps) {
       return activityPage(viewer, cursor, playerId);
     },
 
+    /** The full Achievement catalogue for one Player, in catalogue order. */
+    async playerAchievements(playerId: string): Promise<AchievementProgress[]> {
+      const [earned, counts] = await Promise.all([earnedRows(playerId), countsOf(playerId)]);
+      return ACHIEVEMENTS.map(({ key, name, description, count, target }) => ({
+        key,
+        name,
+        description,
+        earnedAt: earned.find((r) => r.achievementKey === key)?.$createdAt ?? null,
+        progress: `${Math.min(counts[count], target)}/${target} ${COUNT_UNITS[count]}`,
+      }));
+    },
+
     /** One Court and who's here now; null for an unknown Court. */
     async courtPage(
       viewer: Viewer,
@@ -645,7 +757,7 @@ export function createCore(deps: Deps) {
         if ((e as { type?: string }).type === "attribute_limit_exceeded") return { error: "game-full" };
         throw e;
       }
-      return { ok: true };
+      return { ok: true, earned: await awardAchievements(viewer.id) };
     },
 
     /** Gives up the Player's spot; not leaving is fine. The Host can't leave, only cancel. */
@@ -692,7 +804,7 @@ export function createCore(deps: Deps) {
     },
 
     /** Creates a Pickup Game with the Player as Host and first Join, in one transaction. */
-    async createGame(viewer: Viewer, input: NewGame, now: Date): Promise<{ ok: true } | { error: "invalid-input" }> {
+    async createGame(viewer: Viewer, input: NewGame, now: Date): Promise<{ ok: true; earned: Achievement[] } | { error: "invalid-input" }> {
       const { maxPlayers, skillLevel } = input;
       if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > MAX_PLAYERS) return { error: "invalid-input" };
       if (skillLevel !== undefined && !(SKILL_LEVELS as readonly string[]).includes(skillLevel))
@@ -730,7 +842,7 @@ export function createCore(deps: Deps) {
         ],
       });
       await tablesDB.updateTransaction({ transactionId, commit: true });
-      return { ok: true };
+      return { ok: true, earned: await awardAchievements(viewer.id) };
     },
 
     /** Checks the Player in at a Court for 2h. The reading is checked, never stored. */
@@ -739,7 +851,7 @@ export function createCore(deps: Deps) {
       courtId: string,
       reading: Reading | undefined,
       now: Date,
-    ): Promise<{ ok: true } | { error: "too-far" | "location-imprecise" | "invalid-input" }> {
+    ): Promise<{ ok: true; earned: Achievement[] } | { error: "too-far" | "location-imprecise" | "invalid-input" }> {
       const court = await findCourt(courtId);
       if (!court) return { error: "invalid-input" };
       if (!isDemo(viewer)) {
@@ -750,7 +862,7 @@ export function createCore(deps: Deps) {
       }
       const player = await tablesDB.getRow({ databaseId: DB, tableId: "players", rowId: viewer.id });
       const mine = await runningCheckIns(viewer, now);
-      if (mine.some((c) => c.courtId === courtId)) return { ok: true }; // already here; a Check-in is fixed at 2h
+      if (mine.some((c) => c.courtId === courtId)) return { ok: true, earned: [] }; // already here; a Check-in is fixed at 2h
       await endCheckIns(mine, now);
       await tablesDB.createRow({
         databaseId: DB,
@@ -763,7 +875,7 @@ export function createCore(deps: Deps) {
           hidden: player.hideCheckIns,
         },
       });
-      return { ok: true };
+      return { ok: true, earned: await awardAchievements(viewer.id) };
     },
 
     /** Ends the Player's Check-in; already being out is fine. */

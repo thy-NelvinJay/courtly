@@ -142,7 +142,7 @@ describe("Check-ins", () => {
   it("shows a Player who Checks in as here now, with Check out at their Court", async () => {
     const { core } = await checkInSetup();
 
-    expect(await core.checkIn(viewer, "usls-coliseum", atUsls, NOW)).toEqual({ ok: true });
+    expect(await core.checkIn(viewer, "usls-coliseum", atUsls, NOW)).toMatchObject({ ok: true });
 
     expect(await hereNow(core, viewer, NOW)).toEqual({
       "Alijis Covered Court": { hereNow: 0, named: [], checkedIn: false },
@@ -163,7 +163,7 @@ describe("Check-ins", () => {
     expect(await core.checkIn(viewer, "usls-coliseum", north(0.0019), NOW)).toEqual({ error: "too-far" }); // ≈ 211 m
     expect((await hereNow(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(0);
 
-    expect(await core.checkIn(viewer, "usls-coliseum", north(0.0017), NOW)).toEqual({ ok: true }); // ≈ 189 m
+    expect(await core.checkIn(viewer, "usls-coliseum", north(0.0017), NOW)).toMatchObject({ ok: true }); // ≈ 189 m
     expect((await hereNow(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(1);
   });
 
@@ -177,15 +177,15 @@ describe("Check-ins", () => {
       expect(await core.checkIn(viewer, "usls-coliseum", garbled, NOW)).toEqual({ error: "location-imprecise" });
     expect((await hereNow(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(0);
 
-    expect(await core.checkIn(viewer, "usls-coliseum", { ...atUsls, accuracy: 200 }, NOW)).toEqual({ ok: true });
+    expect(await core.checkIn(viewer, "usls-coliseum", { ...atUsls, accuracy: 200 }, NOW)).toMatchObject({ ok: true });
   });
 
   it("lets the Demo Player Check in anywhere, without a location", async () => {
     const { core } = await checkInSetup();
     const farAndImprecise = { lat: 14.5995, lng: 120.9842, accuracy: 5000 }; // Manila
 
-    expect(await core.checkIn(demo, "usls-coliseum", undefined, NOW)).toEqual({ ok: true });
-    expect(await core.checkIn(demo, "alijis-covered-court", farAndImprecise, NOW)).toEqual({ ok: true });
+    expect(await core.checkIn(demo, "usls-coliseum", undefined, NOW)).toMatchObject({ ok: true });
+    expect(await core.checkIn(demo, "alijis-covered-court", farAndImprecise, NOW)).toMatchObject({ ok: true });
 
     expect((await hereNow(core, viewer, NOW))["Alijis Covered Court"]).toEqual({
       hereNow: 1,
@@ -214,7 +214,7 @@ describe("Check-ins", () => {
     await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
 
     const later = new Date(NOW.getTime() + 90 * 60_000);
-    expect(await core.checkIn(viewer, "usls-coliseum", atUsls, later)).toEqual({ ok: true });
+    expect(await core.checkIn(viewer, "usls-coliseum", atUsls, later)).toMatchObject({ ok: true });
 
     const twoHoursAfterFirst = new Date(NOW.getTime() + 2 * 3600_000);
     expect((await hereNow(core, viewer, twoHoursAfterFirst))["USLS Coliseum"].hereNow).toBe(0);
@@ -336,7 +336,7 @@ describe("Pickup Games", () => {
   it("lists a new Pickup Game at the Court's local time, with the Host on the roster", async () => {
     const { core } = await checkInSetup();
 
-    expect(await core.createGame(viewer, { ...tomorrowEvening, skillLevel: "intermediate" }, NOW)).toEqual({ ok: true });
+    expect(await core.createGame(viewer, { ...tomorrowEvening, skillLevel: "intermediate" }, NOW)).toMatchObject({ ok: true });
 
     expect((await core.courtPage(ben, "usls-coliseum", NOW))?.games).toEqual([
       {
@@ -377,7 +377,7 @@ describe("Pickup Games", () => {
       { date: "2026-12-06", time: "18:01", maxPlayers: 2 },
       { date: "2026-12-20", time: "18:00", maxPlayers: 20 }, // exactly 14 days ahead
     ])
-      expect(await core.createGame(viewer, { ...tomorrowEvening, ...good }, NOW)).toEqual({ ok: true });
+      expect(await core.createGame(viewer, { ...tomorrowEvening, ...good }, NOW)).toMatchObject({ ok: true });
     const games = (await core.courtPage(viewer, "usls-coliseum", NOW))!.games;
     expect(games.map((g) => [g.startsAt, g.maxPlayers, g.skillLevel])).toEqual([
       ["2026-12-06T10:01:00.000Z", 2, null],
@@ -468,7 +468,7 @@ describe("Joining Pickup Games", () => {
     const core = await setup();
     const gameId = await hostGame(core);
 
-    expect(await core.joinGame(ben, gameId, NOW)).toEqual({ ok: true });
+    expect(await core.joinGame(ben, gameId, NOW)).toMatchObject({ ok: true });
 
     expect(await game(core, ben)).toMatchObject({ spotsTaken: 2, joined: true, hosting: false });
     expect(names(await game(core, ben))).toEqual(["Ana Cruz", "Ben Reyes"]);
@@ -546,7 +546,7 @@ describe("Joining Pickup Games", () => {
     expect(await core.joinGame(cy, gameId, start)).toEqual({ error: "game-started" });
     expect(await core.leaveGame(ben, gameId, start)).toEqual({ error: "game-started" });
     expect(await core.cancelGame(viewer, gameId, start)).toEqual({ error: "game-started" });
-    expect(await core.joinGame(cy, gameId, justBefore)).toEqual({ ok: true });
+    expect(await core.joinGame(cy, gameId, justBefore)).toMatchObject({ ok: true });
     expect(await game(core, viewer, start)).toMatchObject({ spotsTaken: 3, cancelled: false, state: "on-now" });
   });
 
@@ -585,11 +585,15 @@ describe("Activity feed", () => {
   }
   const checkInAtAlijis = (core: Core, as: typeof viewer) =>
     core.checkIn(as, "alijis-covered-court", { lat: 10.63671, lng: 122.95036, accuracy: 15 }, NOW);
-  /** Each Activity as "<Player> <kind> <Court>". */
+  /** Each Activity as "<Player> <kind> <Court>", or "<Player> earned <Achievement>". */
   const lines = (page: ActivityPage) =>
-    page.activities.map((a) => `${a.player.displayName} ${a.kind} ${a.court.name}`);
+    page.activities.map((a) =>
+      a.kind === "achievement"
+        ? `${a.player.displayName} earned ${a.achievement.name}`
+        : `${a.player.displayName} ${a.kind} ${a.court.name}`,
+    );
 
-  it("shows Check-ins, Pickup Games created and Joins, newest first", async () => {
+  it("shows Check-ins, Pickup Games created, Joins and Achievements earned, newest first", async () => {
     const { core } = await checkInSetup();
     await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
     const gameId = await hostGame(core);
@@ -599,28 +603,35 @@ describe("Activity feed", () => {
     const page = await core.feedPage(ben);
 
     expect(lines(page)).toEqual([
+      "Ben Reyes earned First Bucket",
       "Ben Reyes check-in Alijis Covered Court",
+      "Ben Reyes earned Next Up",
       "Ben Reyes joined USLS Coliseum",
+      "Ana Cruz earned Shot Caller",
+      "Ana Cruz earned Next Up",
       "Ana Cruz created USLS Coliseum", // the Host's own Join is not a second Activity
+      "Ana Cruz earned First Bucket",
       "Ana Cruz check-in USLS Coliseum",
     ]);
-    expect(page.activities[1].game).toEqual({ id: gameId, startsAt: "2026-12-07T10:00:00.000Z", cancelled: false });
-    expect(page.activities[0]).toMatchObject({ game: null, court: { id: "alijis-covered-court", timeZone: "Asia/Manila" } });
+    expect(page.activities[3]).toMatchObject({ game: { id: gameId, startsAt: "2026-12-07T10:00:00.000Z", cancelled: false } });
+    expect(page.activities[1]).toMatchObject({ game: null, court: { id: "alijis-covered-court", timeZone: "Asia/Manila" } });
     expect(page.nextCursor).toBeNull();
   });
   it("pages 20 Activities at a time, nothing repeated or skipped", async () => {
     const { core } = await checkInSetup();
-    for (let i = 0; i < 11; i++) await (i % 2 ? checkInAtAlijis(core, viewer) : core.checkIn(viewer, "usls-coliseum", atUsls, NOW));
-    for (let i = 0; i < 9; i++) await hostGame(core, `1${i}:00`);
+    const checkIn = (i: number) => (i % 2 ? checkInAtAlijis(core, viewer) : core.checkIn(viewer, "usls-coliseum", atUsls, NOW));
+    for (let i = 0; i < 11; i++) await checkIn(i);
+    for (let i = 0; i < 5; i++) await hostGame(core, `1${i}:00`);
+    // 11 Check-ins, 5 Pickup Games and 4 Achievements (First Bucket, Regular, Next Up, Shot Caller)
     expect(await core.feedPage(ben)).toMatchObject({ activities: Array(20).fill(expect.anything()), nextCursor: null }); // no empty second page
-    await core.checkIn(ben, "usls-coliseum", atUsls, NOW); // the 21st, newest
+    await checkIn(11); // the 21st, newest, earning nothing new
 
     const first = await core.feedPage(ben);
     const second = await core.feedPage(ben, first.nextCursor!);
 
     expect(first.activities).toHaveLength(20);
-    expect(first.activities[0]).toMatchObject({ kind: "check-in", player: { displayName: "Ben Reyes" } });
-    expect(second).toMatchObject({ nextCursor: null, activities: [{ kind: "check-in", player: { displayName: "Ana Cruz" } }] });
+    expect(first.activities[0]).toMatchObject({ kind: "check-in", court: { name: "Alijis Covered Court" } });
+    expect(second).toMatchObject({ nextCursor: null, activities: [{ kind: "check-in", court: { name: "USLS Coliseum" } }] });
     expect(new Set([...first.activities, ...second.activities].map((a) => a.id)).size).toBe(21);
   });
   it("shows a hidden Check-in only to the Player who made it, in the feed and on their profile", async () => {
@@ -629,15 +640,32 @@ describe("Activity feed", () => {
     await checkInAtAlijis(core, ben);
     await core.joinGame(ben, await hostGame(core), NOW);
 
-    expect(lines(await core.feedPage(viewer))).toEqual(["Ben Reyes joined USLS Coliseum", "Ana Cruz created USLS Coliseum"]);
-    expect(lines(await core.playerActivity(viewer, ben.id))).toEqual(["Ben Reyes joined USLS Coliseum"]);
-    expect(lines(await core.feedPage(ben))).toEqual([
+    expect(lines(await core.feedPage(viewer))).toEqual([
+      "Ben Reyes earned Next Up",
       "Ben Reyes joined USLS Coliseum",
+      "Ana Cruz earned Shot Caller",
+      "Ana Cruz earned Next Up",
       "Ana Cruz created USLS Coliseum",
+      "Ben Reyes earned First Bucket",
+    ]);
+    expect(lines(await core.playerActivity(viewer, ben.id))).toEqual([
+      "Ben Reyes earned Next Up",
+      "Ben Reyes joined USLS Coliseum",
+      "Ben Reyes earned First Bucket",
+    ]);
+    expect(lines(await core.feedPage(ben))).toEqual([
+      "Ben Reyes earned Next Up",
+      "Ben Reyes joined USLS Coliseum",
+      "Ana Cruz earned Shot Caller",
+      "Ana Cruz earned Next Up",
+      "Ana Cruz created USLS Coliseum",
+      "Ben Reyes earned First Bucket",
       "Ben Reyes check-in Alijis Covered Court",
     ]);
     expect(lines(await core.playerActivity(ben, ben.id))).toEqual([
+      "Ben Reyes earned Next Up",
       "Ben Reyes joined USLS Coliseum",
+      "Ben Reyes earned First Bucket",
       "Ben Reyes check-in Alijis Covered Court",
     ]);
   });
@@ -647,7 +675,10 @@ describe("Activity feed", () => {
     await core.joinGame(ben, await hostGame(core), NOW);
 
     expect(lines(await core.playerActivity(ben, viewer.id))).toEqual([
+      "Ana Cruz earned Shot Caller",
+      "Ana Cruz earned Next Up",
       "Ana Cruz created USLS Coliseum",
+      "Ana Cruz earned First Bucket",
       "Ana Cruz check-in USLS Coliseum",
     ]);
   });
@@ -662,11 +693,177 @@ describe("Activity feed", () => {
 
     const { activities } = await core.feedPage(ben);
 
-    expect(activities.map((a) => [a.kind, a.game?.id, a.game?.cancelled])).toEqual([
+    expect(activities.flatMap((a) => (a.kind === "achievement" ? [] : [[a.kind, a.game?.id, a.game?.cancelled]]))).toEqual([
       ["joined", cancelled, true],
       ["created", left, false],
       ["created", cancelled, true],
     ]);
+  });
+});
+
+describe("Achievements", () => {
+  type Core = Awaited<ReturnType<typeof checkInSetup>>["core"];
+  const READINGS: Record<string, typeof atUsls> = {
+    "usls-coliseum": atUsls,
+    "alijis-covered-court": { lat: 10.63671, lng: 122.95036, accuracy: 15 },
+    "estefania-covered-court": { lat: 10.69239, lng: 122.96614, accuracy: 15 },
+  };
+  const hoursLater = (hours: number) => new Date(NOW.getTime() + hours * 3600_000);
+  /** Ana and Ben as Players, at three Courts. */
+  async function setup() {
+    const { appwrite, core } = await checkInSetup();
+    await core.seed(CSV + `"Estefania Covered Court","Estefania, Bacolod","10.69239","122.96614",2,true,Asia/Manila\n`);
+    return { appwrite, core };
+  }
+  /** The keys of the Achievements an action earned; fails the test if the action was refused. */
+  const earned = (result: { ok: true; earned?: { key: string }[] } | { error: string }) => {
+    if (!("ok" in result)) throw new Error(`Refused: ${result.error}`);
+    return (result.earned ?? []).map((a) => a.key);
+  };
+  const checkInAt = async (core: Core, courtId: string, at = NOW, as = viewer) =>
+    earned(await core.checkIn(as, courtId, READINGS[courtId], at));
+
+  it("awards First Bucket for a Player's first Check-in", async () => {
+    const { core } = await setup();
+
+    const result = await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
+
+    expect(result).toEqual({
+      ok: true,
+      earned: [{ key: "first-bucket", name: "First Bucket", description: "Checked in for the first time" }],
+    });
+  });
+  it("awards Regular on the 10th Check-in, counting repeats at the same Court", async () => {
+    const { core } = await setup();
+    const results = [];
+
+    // 3 hours apart, so each earlier Check-in has expired.
+    for (let i = 0; i < 10; i++) results.push(await checkInAt(core, "usls-coliseum", hoursLater(3 * i)));
+
+    expect(results).toEqual([["first-bucket"], [], [], [], [], [], [], [], [], ["regular"]]);
+  });
+  it("awards Court Hopper at the 3rd different Court", async () => {
+    const { core } = await setup();
+
+    expect(await checkInAt(core, "usls-coliseum")).toEqual(["first-bucket"]);
+    expect(await checkInAt(core, "usls-coliseum", hoursLater(3))).toEqual([]);
+    expect(await checkInAt(core, "alijis-covered-court", hoursLater(4))).toEqual([]);
+    expect(await checkInAt(core, "estefania-covered-court", hoursLater(5))).toEqual(["court-hopper"]);
+  });
+
+  /** Ana hosts `count` Pickup Games at USLS Coliseum tomorrow, an hour apart from 08:00; returns their IDs soonest first. */
+  async function hostGames(core: Core, count: number) {
+    const earnedByHosting = [];
+    for (let i = 0; i < count; i++) {
+      const time = `${String(8 + i).padStart(2, "0")}:00`;
+      earnedByHosting.push(earned(await core.createGame(viewer, { courtId: "usls-coliseum", date: "2026-12-07", time, maxPlayers: 10 }, NOW)));
+    }
+    const ids = (await core.courtPage(viewer, "usls-coliseum", NOW))!.games.map((g) => g.id);
+    return { ids, earnedByHosting };
+  }
+
+  it("awards Next Up and Shot Caller for hosting a first Pickup Game, the Host's Join counting", async () => {
+    const { core } = await setup();
+
+    const { earnedByHosting } = await hostGames(core, 2);
+
+    expect(earnedByHosting).toEqual([["next-up", "shot-caller"], []]);
+  });
+  it("awards Next Up for a first Join", async () => {
+    const { core } = await setup();
+    const { ids } = await hostGames(core, 2);
+
+    expect(earned(await core.joinGame(ben, ids[0], NOW))).toEqual(["next-up"]);
+    expect(earned(await core.joinGame(ben, ids[1], NOW))).toEqual([]);
+  });
+  it("awards Run It Back on the 10th Join, counting cancelled Pickup Games but not ones left", async () => {
+    const { core } = await setup();
+    const { ids } = await hostGames(core, 11);
+    for (const id of ids.slice(0, 8)) await core.joinGame(ben, id, NOW);
+    await core.joinGame(ben, ids[8], NOW);
+    await core.leaveGame(ben, ids[8], NOW);
+    await core.cancelGame(viewer, ids[0], NOW);
+
+    expect(earned(await core.joinGame(ben, ids[9], NOW))).toEqual([]); // 9 Joins
+    expect(earned(await core.joinGame(ben, ids[10], NOW))).toEqual(["run-it-back"]);
+  });
+  it("awards an Achievement once, even to simultaneous actions, and keeps it after leaving", async () => {
+    const { core } = await setup();
+    const { ids } = await hostGames(core, 3);
+
+    const results = await Promise.all([core.joinGame(ben, ids[0], NOW), core.joinGame(ben, ids[1], NOW)]);
+    await core.leaveGame(ben, ids[0], NOW);
+    await core.leaveGame(ben, ids[1], NOW);
+
+    expect(results.flatMap(earned)).toEqual(["next-up"]);
+    expect(earned(await core.joinGame(ben, ids[2], NOW))).toEqual([]);
+  });
+  it("awards everything a Player's history has reached, whatever action triggers it", async () => {
+    const { appwrite, core } = await setup();
+    const { ids } = await hostGames(core, 1);
+    // 10 ended Check-ins from before Achievements existed.
+    for (let i = 0; i < 10; i++)
+      await appwrite.deps.tablesDB.createRow({
+        databaseId: "courtly",
+        tableId: "checkIns",
+        rowId: `old-${i}`,
+        data: { playerId: ben.id, courtId: "usls-coliseum", endsAt: hoursLater(-3 * i - 1).toISOString(), hidden: false },
+      });
+
+    expect(earned(await core.joinGame(ben, ids[0], NOW))).toEqual(["first-bucket", "regular", "next-up"]);
+  });
+  it("lets the action succeed when awarding fails, and awards on the next action", async () => {
+    const { appwrite, core } = await setup();
+    const { ids } = await hostGames(core, 1);
+    appwrite.failWritesTo("achievements");
+
+    expect(await core.checkIn(ben, "usls-coliseum", atUsls, NOW)).toEqual({ ok: true, earned: [] });
+    expect((await core.courtPage(viewer, "usls-coliseum", NOW))?.court.hereNow).toBe(1);
+    expect(earned(await core.joinGame(ben, ids[0], NOW))).toEqual(["first-bucket", "next-up"]);
+  });
+  it("shows each Achievement earned in the feed and the Player's Activity, even one from a hidden Check-in", async () => {
+    const { appwrite, core } = await setup();
+    await hideCheckIns(appwrite, ben.id);
+    await checkInAt(core, "usls-coliseum", NOW, ben);
+    const achievementsIn = (page: ActivityPage) =>
+      page.activities.map((a) => (a.kind === "achievement" ? `${a.player.displayName} earned ${a.achievement.name}` : a.kind));
+
+    expect(achievementsIn(await core.feedPage(viewer))).toEqual(["Ben Reyes earned First Bucket"]);
+    expect(achievementsIn(await core.playerActivity(viewer, ben.id))).toEqual(["Ben Reyes earned First Bucket"]);
+    expect((await core.feedPage(viewer)).activities[0]).toEqual({
+      id: expect.any(String),
+      kind: "achievement",
+      at: expect.any(String),
+      player: { id: ben.id, displayName: "Ben Reyes" },
+      achievement: { key: "first-bucket", name: "First Bucket", description: "Checked in for the first time" },
+    });
+  });
+  it("lists the full catalogue on a profile, earned ones dated, unearned ones with progress, never revoked", async () => {
+    const { core } = await setup();
+    for (let i = 0; i < 7; i++) await checkInAt(core, i % 2 ? "alijis-covered-court" : "usls-coliseum", hoursLater(i));
+    await core.createGame(ben, { courtId: "usls-coliseum", date: "2026-12-07", time: "18:00", maxPlayers: 10 }, NOW);
+    const gameId = (await core.courtPage(viewer, "usls-coliseum", NOW))!.games[0].id;
+    await core.joinGame(viewer, gameId, NOW);
+    await core.leaveGame(viewer, gameId, NOW);
+
+    const catalogue = await core.playerAchievements(viewer.id);
+
+    expect(catalogue.map(({ name, earnedAt, progress }) => [name, earnedAt && "earned", progress])).toEqual([
+      ["First Bucket", "earned", "1/1 Check-ins"],
+      ["Regular", null, "7/10 Check-ins"],
+      ["Court Hopper", null, "2/3 Courts"],
+      ["Next Up", "earned", "0/1 Joins"], // kept after leaving
+      ["Run It Back", null, "0/10 Joins"],
+      ["Shot Caller", null, "0/1 Pickup Games hosted"],
+    ]);
+    const firstBucket = (await core.playerActivity(viewer, viewer.id)).activities.find((a) => a.kind === "achievement" && a.achievement.key === "first-bucket");
+    expect(catalogue[0]).toEqual({
+      key: "first-bucket",
+      name: "First Bucket",
+      description: "Checked in for the first time",
+      earnedAt: firstBucket?.at,
+      progress: "1/1 Check-ins",
+    });
   });
 });
 

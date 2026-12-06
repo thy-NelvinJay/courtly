@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { cancelGame, joinGame, leaveGame } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import type { Game, GameError, GameResult } from "@/lib/core";
+import { toastEarned } from "../toast-earned";
 
 const ERRORS: Record<GameError, string> = {
   "game-full": "Game full",
@@ -28,6 +29,7 @@ export function GameActions({ game, inline = false }: { game: Game; inline?: boo
     startTransition(async () => {
       const result = await change(game.id);
       setError("error" in result ? ERRORS[result.error] : undefined);
+      if ("ok" in result) toastEarned(result.earned);
     });
   const label = (text: string) => <span className="text-sm text-muted-foreground">{text}</span>;
 

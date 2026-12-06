@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import type { ActivityPage, Reading } from "@/lib/core";
+import type { Achievement, ActivityPage, Reading } from "@/lib/core";
 import { clearSessionCookie, courtly, requireViewer, sessionSecret, setSessionCookie } from "@/lib/courtly";
 
 /**
@@ -58,7 +58,7 @@ export async function checkOut() {
   refresh();
 }
 
-export type CreateGameState = { ok: true } | { error: "invalid-input" } | null;
+export type CreateGameState = { ok: true; earned: Achievement[] } | { error: "invalid-input" } | null;
 
 export async function createGame(_previous: CreateGameState, form: FormData): Promise<CreateGameState> {
   const viewer = await requireViewer();
