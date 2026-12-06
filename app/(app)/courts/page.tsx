@@ -7,7 +7,7 @@ import type { Player } from "@/lib/core";
 import { CheckIn } from "./check-in";
 import { courtFacts } from "./court-facts";
 import { GameActions } from "./game-actions";
-import { formatGameStart } from "./game-time";
+import { formatCourtTime } from "./game-time";
 import { DeviceLocation } from "./device-location";
 import { fromLocationCookie, LOCATION_COOKIE } from "./location-cookie";
 
@@ -68,7 +68,7 @@ async function CourtList() {
             {court.nextGame && (
               <div className="mt-2 flex items-center justify-between gap-3">
                 <p className="text-sm">
-                  Next Pickup Game: {formatGameStart(court.nextGame.startsAt, court.timeZone)} ·{" "}
+                  Next Pickup Game: {formatCourtTime(court.nextGame.startsAt, court.timeZone)} ·{" "}
                   {court.nextGame.spotsTaken}/{court.nextGame.maxPlayers} players
                 </p>
                 <GameActions game={court.nextGame} inline />

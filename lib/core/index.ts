@@ -53,6 +53,22 @@ export type Player = { id: string; displayName: string };
 /** An Appwrite session secret and when it expires, for the session cookie. */
 export type Session = { secret: string; expire: string };
 
+/**
+ * A feed entry: a Check-in, a Pickup Game created, or a Join (never the Host's own). `at` is when it
+ * happened; `game` is null for a Check-in.
+ */
+export type Activity = {
+  id: string;
+  kind: "check-in" | "created" | "joined";
+  at: string;
+  player: Player;
+  court: Pick<Court, "id" | "name" | "timeZone">;
+  game: { id: string; startsAt: string; cancelled: boolean } | null;
+};
+
+/** One page of Activity, newest first; pass `nextCursor` back for the next page (null on the last). */
+export type ActivityPage = { activities: Activity[]; nextCursor: string | null };
+
 export type Location = { lat: number; lng: number };
 
 /** A device GPS fix; `accuracy` is the browser's reported radius in metres. */
@@ -124,6 +140,7 @@ const CHECK_IN_METRES = 200;
 const GAME_HOURS = 2;
 const GAME_MAX_DAYS_AHEAD = 14;
 const MAX_PLAYERS = 20;
+const PAGE_SIZE = 20;
 const SKILL_LEVELS = ["beginner", "intermediate", "advanced"] as const;
 export type SkillLevel = (typeof SKILL_LEVELS)[number];
 
@@ -281,21 +298,78 @@ export function createCore(deps: Deps) {
     return row && toCourt(row);
   }
 
-  /** Players by ID (duplicates fine), skipping the read when there are none. */
-  async function playersByIds(ids: string[]): Promise<Player[]> {
+  /** Rows by ID (duplicates fine, missing ones left out), skipping the read when there are none. */
+  async function rowsByIds(tableId: string, ids: string[]) {
     const unique = [...new Set(ids)];
     const chunks = [];
     for (let i = 0; i < unique.length; i += 100) chunks.push(unique.slice(i, i + 100)); // Appwrite takes 100 values per query
     const pages = await Promise.all(
       chunks.map((chunk) =>
-        tablesDB.listRows({
-          databaseId: DB,
-          tableId: "players",
-          queries: [Query.equal("$id", chunk), Query.limit(chunk.length)],
-        }),
+        tablesDB.listRows({ databaseId: DB, tableId, queries: [Query.equal("$id", chunk), Query.limit(chunk.length)] }),
       ),
     );
-    return pages.flatMap(({ rows }) => rows.map((p) => ({ id: p.$id, displayName: p.displayName })));
+    return pages.flatMap(({ rows }) => rows);
+  }
+
+  async function playersByIds(ids: string[]): Promise<Player[]> {
+    return (await rowsByIds("players", ids)).map((p) => ({ id: p.$id, displayName: p.displayName }));
+  }
+
+  /**
+   * A page of Activity, everyone's or one Player's (`playerId`). Each kind is its own query, newest
+   * first; merged, the newest PAGE_SIZE are kept. Check-ins hidden by their Player show only to that Player.
+   */
+  async function activityPage(viewer: Viewer, cursor: string | undefined, playerId?: string): Promise<ActivityPage> {
+    const list = (tableId: string, ...queries: string[]) =>
+      tablesDB
+        .listRows({
+          databaseId: DB,
+          tableId,
+          // One extra row per kind tells whether another page exists.
+          queries: [...queries, ...(cursor ? [Query.lessThan("$createdAt", cursor)] : []), Query.orderDesc("$createdAt"), Query.limit(PAGE_SIZE + 1)],
+        })
+        .then(({ rows }) => rows);
+    const by = (column: string) => (playerId ? [Query.equal(column, playerId)] : []);
+    const shownCheckIns =
+      playerId === viewer.id ? [] : playerId ? [Query.equal("hidden", false)] : [Query.or([Query.equal("hidden", false), Query.equal("playerId", viewer.id)])];
+    const [checkIns, created, joins] = await Promise.all([
+      list("checkIns", ...by("playerId"), ...shownCheckIns),
+      list("games", ...by("hostId")),
+      list("joins", ...by("playerId"), Query.equal("isHost", false)), // the Host's Join is the "created" Activity
+    ]);
+    const merged = [
+      ...checkIns.map((r) => ({ kind: "check-in" as const, row: r, playerId: r.playerId, courtId: r.courtId, gameId: null })),
+      ...created.map((r) => ({ kind: "created" as const, row: r, playerId: r.hostId, courtId: r.courtId, gameId: r.$id })),
+      ...joins.map((r) => ({ kind: "joined" as const, row: r, playerId: r.playerId, courtId: null, gameId: r.gameId })),
+    ].sort((a, b) => Date.parse(b.row.$createdAt) - Date.parse(a.row.$createdAt));
+    const items = merged.slice(0, PAGE_SIZE);
+
+    const games = new Map(created.map((g) => [g.$id, g]));
+    const missingGames = items.flatMap((i) => (i.gameId && !games.has(i.gameId) ? [i.gameId] : []));
+    for (const g of await rowsByIds("games", missingGames)) games.set(g.$id, g);
+    const courtOf = (i: (typeof items)[number]) => i.courtId ?? games.get(i.gameId!)?.courtId;
+    const [players, courts] = await Promise.all([
+      playersByIds(items.map((i) => i.playerId)),
+      rowsByIds("courts", items.flatMap((i) => courtOf(i) ?? [])),
+    ]);
+    const activities = items.flatMap((i): Activity[] => {
+      const player = players.find((p) => p.id === i.playerId);
+      const court = courts.find((c) => c.$id === courtOf(i));
+      const game = i.gameId ? (games.get(i.gameId) ?? "gone") : null;
+      if (!player || !court || game === "gone") return []; // a row whose Player, Court or Pickup Game is gone
+      return [
+        {
+          id: `${i.kind}:${i.row.$id}`,
+          kind: i.kind,
+          at: i.row.$createdAt,
+          player,
+          court: { id: court.$id, name: court.name, timeZone: court.timeZone },
+          game: game && { id: game.$id, startsAt: new Date(game.startsAt).toISOString(), cancelled: game.cancelled },
+        },
+      ];
+    });
+    // shortcut: Activities stamped in the same millisecond across a page edge can be skipped, switch to a (time, ID) cursor if that is ever seen.
+    return { activities, nextCursor: merged.length > PAGE_SIZE ? items[PAGE_SIZE - 1].row.$createdAt : null };
   }
 
   /** Looks up who's here now at a Court, as `viewer` sees it; `onlyAt` limits the read to one Court. */
@@ -498,6 +572,16 @@ export function createCore(deps: Deps) {
           ? courts.map((c) => ({ ...c, distance: metresBetween(from, c) })).sort((a, b) => a.distance - b.distance)
           : courts.map((c) => ({ ...c, distance: null }));
       return { courts: nearby, usesDeviceLocation: !demo };
+    },
+
+    /** The global Activity feed, newest first; `cursor` is the previous page's `nextCursor`. */
+    feedPage(viewer: Viewer, cursor?: string): Promise<ActivityPage> {
+      return activityPage(viewer, cursor);
+    },
+
+    /** One Player's Activity as `viewer` sees it, newest first. */
+    playerActivity(viewer: Viewer, playerId: string, cursor?: string): Promise<ActivityPage> {
+      return activityPage(viewer, cursor, playerId);
     },
 
     /** One Court and who's here now; null for an unknown Court. */
