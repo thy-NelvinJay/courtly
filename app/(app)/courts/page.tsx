@@ -1,8 +1,11 @@
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { Suspense } from "react";
+import { Avatar } from "@/components/avatar";
 import { courtly, requireViewer } from "@/lib/courtly";
 import type { Player } from "@/lib/core";
 import { CheckIn } from "./check-in";
+import { courtFacts } from "./court-facts";
 import { DeviceLocation } from "./device-location";
 import { fromLocationCookie, LOCATION_COOKIE } from "./location-cookie";
 
@@ -17,19 +20,15 @@ export default function CourtsPage() {
   );
 }
 
-/** Up to 3 initials avatars (photos come in ticket 14) beside the count. */
-function HereNow({ count, avatars }: { count: number; avatars: Player[] }) {
+/** Up to 3 avatars beside the count. */
+function HereNowSummary({ count, named }: { count: number; named: Player[] }) {
   return (
     <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-      {avatars.length > 0 && (
+      {named.length > 0 && (
         <ul className="flex -space-x-2">
-          {avatars.slice(0, 3).map((p) => (
-            <li
-              key={p.id}
-              title={p.displayName}
-              className="flex size-7 items-center justify-center rounded-full border-2 border-background bg-muted text-xs font-medium text-foreground"
-            >
-              <span aria-hidden>{[...p.displayName.trim()][0]?.toUpperCase()}</span>
+          {named.slice(0, 3).map((p) => (
+            <li key={p.id}>
+              <Avatar player={p} className="border-2 border-background" />
               <span className="sr-only">{p.displayName}</span>
             </li>
           ))}
@@ -54,15 +53,18 @@ async function CourtList() {
       {usesDeviceLocation && <DeviceLocation current={locationCookie} />}
       <ul className="divide-y rounded-lg border">
         {courts.map((court) => (
-          <li key={court.id} className="p-3">
-            <p className="font-medium">{court.name}</p>
-            <p className="text-sm text-muted-foreground">{court.address}</p>
-            <p className="text-sm text-muted-foreground">
-              {court.hoops} {court.hoops === 1 ? "hoop" : "hoops"} · {court.indoor ? "Indoor" : "Outdoor"}
-              {court.distance !== null && ` · ${formatDistance(court.distance)}`}
-            </p>
+          <li key={court.id} className="relative p-3">
+            {/* The link covers the whole row; the Check in button sits above it. */}
+            <Link href={`/courts/${court.id}`} className="block after:absolute after:inset-0">
+              <p className="font-medium">{court.name}</p>
+              <p className="text-sm text-muted-foreground">{court.address}</p>
+              <p className="text-sm text-muted-foreground">
+                {courtFacts(court)}
+                {court.distance !== null && ` · ${formatDistance(court.distance)}`}
+              </p>
+            </Link>
             <CheckIn courtId={court.id} checkedIn={court.checkedIn} needsLocation={usesDeviceLocation}>
-              <HereNow count={court.hereNow} avatars={court.avatars} />
+              <HereNowSummary count={court.hereNow} named={court.named} />
             </CheckIn>
           </li>
         ))}

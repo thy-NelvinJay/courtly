@@ -1,10 +1,14 @@
-import { Tabs } from "./tabs";
+import { Suspense } from "react";
+import { TabBar, Tabs } from "./tabs";
 
 export default function SignedInLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
       <main className="flex-1 p-4 pb-20">{children}</main>
-      <Tabs />
+      {/* usePathname suspends on routes with dynamic params (Court pages): show no active tab meanwhile. */}
+      <Suspense fallback={<TabBar pathname="" />}>
+        <Tabs />
+      </Suspense>
     </div>
   );
 }

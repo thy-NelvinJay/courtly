@@ -12,7 +12,11 @@ const TABS = [
 ];
 
 export function Tabs() {
-  const pathname = usePathname();
+  return <TabBar pathname={usePathname()} />;
+}
+
+/** The bottom tabs; `pathname` picks the active one. 57px tall: the Court page's Check in bar sits on top. */
+export function TabBar({ pathname }: { pathname: string }) {
   return (
     <nav className="fixed inset-x-0 bottom-0 border-t bg-background pb-[env(safe-area-inset-bottom)]">
       <ul className="mx-auto flex max-w-md">

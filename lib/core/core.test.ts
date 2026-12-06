@@ -7,6 +7,7 @@ const CSV = `name,address,lat,lng,hoops,indoor,timeZone
 `;
 
 const viewer = { id: "player-1", name: "Ana" };
+const demo = { id: DEMO_PLAYER_ID, name: "Demo Player" };
 
 const CALLBACK = "https://courtly.test/auth/callback";
 
@@ -43,7 +44,8 @@ describe("Nearby list", () => {
         timeZone: "Asia/Manila",
         distance: null,
         hereNow: 0,
-        avatars: [],
+        named: [],
+        hiddenCount: 0,
         checkedIn: false,
       },
       {
@@ -57,7 +59,8 @@ describe("Nearby list", () => {
         timeZone: "Asia/Manila",
         distance: null,
         hereNow: 0,
-        avatars: [],
+        named: [],
+        hiddenCount: 0,
         checkedIn: false,
       },
     ]);
@@ -92,7 +95,6 @@ describe("Nearby list", () => {
   it("puts the Demo Player at Estefania Covered Court, whatever location the device sends", async () => {
     const { core } = setup();
     await core.seed(CSV + `"Estefania Covered Court","Estefania, Bacolod","10.69239","122.96614",2,true,Asia/Manila\n`);
-    const demo = { id: DEMO_PLAYER_ID, name: "Demo Player" };
     const nextToAlijis = { lat: 10.63671, lng: 122.95036 };
 
     const { courts, usesDeviceLocation } = await core.courtsOverview(demo, nextToAlijis, NOW);
@@ -103,39 +105,50 @@ describe("Nearby list", () => {
   });
 });
 
+const atUsls = { lat: 10.67866, lng: 122.96133, accuracy: 15 };
+const ben = { id: "player-2", name: "Ben" };
+
+/** Seeded Courts plus Ana (the viewer) and Ben as signed-up Players. */
+async function checkInSetup() {
+  const { appwrite, core } = setup();
+  await core.seed(CSV);
+  await core.ensurePlayer({ $id: viewer.id, name: "Ana Cruz", email: "ana@example.com" });
+  await core.ensurePlayer({ $id: ben.id, name: "Ben Reyes", email: "ben@example.com" });
+  return { appwrite, core };
+}
+
+/** "Here now" on each Court row as one Player sees it, by Court name. */
+async function hereNow(core: Awaited<ReturnType<typeof checkInSetup>>["core"], as: typeof viewer, now: Date) {
+  const { courts } = await core.courtsOverview(as, undefined, now);
+  return Object.fromEntries(
+    courts.map((c) => [c.name, { hereNow: c.hereNow, named: c.named.map((a) => a.displayName), checkedIn: c.checkedIn }]),
+  );
+}
+
+/** Turns on a Player's hide-my-Check-ins flag. */
+async function hideCheckIns(appwrite: ReturnType<typeof createFakeAppwrite>, playerId: string) {
+  // shortcut: sets the flag through the fake, switch to core's hide toggle once ticket 24 lands.
+  await appwrite.deps.tablesDB.updateRow({
+    databaseId: "courtly",
+    tableId: "players",
+    rowId: playerId,
+    data: { hideCheckIns: true },
+  });
+}
+
 describe("Check-ins", () => {
-  const atUsls = { lat: 10.67866, lng: 122.96133, accuracy: 15 };
-  const ben = { id: "player-2", name: "Ben" };
-
-  /** Seeded Courts plus Ana (the viewer) and Ben as signed-up Players. */
-  async function checkInSetup() {
-    const { appwrite, core } = setup();
-    await core.seed(CSV);
-    await core.ensurePlayer({ $id: viewer.id, name: "Ana Cruz", email: "ana@example.com" });
-    await core.ensurePlayer({ $id: ben.id, name: "Ben Reyes", email: "ben@example.com" });
-    return { appwrite, core };
-  }
-
-  /** "Here now" on each Court row as one Player sees it, by Court name. */
-  async function hereNow(core: Awaited<ReturnType<typeof checkInSetup>>["core"], as: typeof viewer, now: Date) {
-    const { courts } = await core.courtsOverview(as, undefined, now);
-    return Object.fromEntries(
-      courts.map((c) => [c.name, { hereNow: c.hereNow, avatars: c.avatars.map((a) => a.displayName), checkedIn: c.checkedIn }]),
-    );
-  }
-
   it("shows a Player who Checks in as here now, with Check out at their Court", async () => {
     const { core } = await checkInSetup();
 
     expect(await core.checkIn(viewer, "usls-coliseum", atUsls, NOW)).toEqual({ ok: true });
 
     expect(await hereNow(core, viewer, NOW)).toEqual({
-      "Alijis Covered Court": { hereNow: 0, avatars: [], checkedIn: false },
-      "USLS Coliseum": { hereNow: 1, avatars: ["Ana Cruz"], checkedIn: true },
+      "Alijis Covered Court": { hereNow: 0, named: [], checkedIn: false },
+      "USLS Coliseum": { hereNow: 1, named: ["Ana Cruz"], checkedIn: true },
     });
     expect((await hereNow(core, ben, NOW))["USLS Coliseum"]).toEqual({
       hereNow: 1,
-      avatars: ["Ana Cruz"],
+      named: ["Ana Cruz"],
       checkedIn: false,
     });
   });
@@ -167,7 +180,6 @@ describe("Check-ins", () => {
 
   it("lets the Demo Player Check in anywhere, without a location", async () => {
     const { core } = await checkInSetup();
-    const demo = { id: DEMO_PLAYER_ID, name: "Demo Player" };
     const farAndImprecise = { lat: 14.5995, lng: 120.9842, accuracy: 5000 }; // Manila
 
     expect(await core.checkIn(demo, "usls-coliseum", undefined, NOW)).toEqual({ ok: true });
@@ -175,7 +187,7 @@ describe("Check-ins", () => {
 
     expect((await hereNow(core, viewer, NOW))["Alijis Covered Court"]).toEqual({
       hereNow: 1,
-      avatars: ["Demo Player"],
+      named: ["Demo Player"],
       checkedIn: false,
     });
   });
@@ -190,8 +202,8 @@ describe("Check-ins", () => {
     await core.checkIn(viewer, "alijis-covered-court", atAlijis, later);
 
     expect(await hereNow(core, viewer, later)).toEqual({
-      "Alijis Covered Court": { hereNow: 1, avatars: ["Ana Cruz"], checkedIn: true },
-      "USLS Coliseum": { hereNow: 1, avatars: ["Ben Reyes"], checkedIn: false },
+      "Alijis Covered Court": { hereNow: 1, named: ["Ana Cruz"], checkedIn: true },
+      "USLS Coliseum": { hereNow: 1, named: ["Ben Reyes"], checkedIn: false },
     });
   });
 
@@ -216,7 +228,7 @@ describe("Check-ins", () => {
     expect((await hereNow(core, viewer, justBefore))["USLS Coliseum"].checkedIn).toBe(true);
     expect((await hereNow(core, viewer, twoHoursLater))["USLS Coliseum"]).toEqual({
       hereNow: 0,
-      avatars: [],
+      named: [],
       checkedIn: false,
     });
   });
@@ -231,7 +243,7 @@ describe("Check-ins", () => {
 
     expect((await hereNow(core, viewer, later))["USLS Coliseum"]).toEqual({
       hereNow: 1,
-      avatars: ["Ben Reyes"],
+      named: ["Ben Reyes"],
       checkedIn: false,
     });
     await expect(core.checkOut(viewer, later)).resolves.toBeUndefined(); // already out
@@ -239,26 +251,77 @@ describe("Check-ins", () => {
 
   it("counts a Player hiding their Check-ins as here now without showing them to others", async () => {
     const { appwrite, core } = await checkInSetup();
-    // shortcut: sets Ben's flag through the fake, switch to core's hide toggle once ticket 24 lands.
-    await appwrite.deps.tablesDB.updateRow({
-      databaseId: "courtly",
-      tableId: "players",
-      rowId: ben.id,
-      data: { hideCheckIns: true },
-    });
+    await hideCheckIns(appwrite, ben.id);
     await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
     await core.checkIn(ben, "usls-coliseum", atUsls, NOW);
 
-    expect((await hereNow(core, viewer, NOW))["USLS Coliseum"].avatars).toEqual(["Ana Cruz"]);
+    expect((await hereNow(core, viewer, NOW))["USLS Coliseum"].named).toEqual(["Ana Cruz"]);
     expect((await hereNow(core, viewer, NOW))["USLS Coliseum"].hereNow).toBe(2);
-    expect((await hereNow(core, ben, NOW))["USLS Coliseum"].avatars).toEqual(["Ana Cruz", "Ben Reyes"]);
+    expect((await hereNow(core, ben, NOW))["USLS Coliseum"].named).toEqual(["Ana Cruz", "Ben Reyes"]);
   });
 
   it("refuses a Check-in at a Court that doesn't exist", async () => {
     const { core } = await checkInSetup();
 
-    for (const player of [viewer, { id: DEMO_PLAYER_ID, name: "Demo Player" }])
+    for (const player of [viewer, demo])
       expect(await core.checkIn(player, "no-such-court", atUsls, NOW)).toEqual({ error: "invalid-input" });
+  });
+});
+
+describe("Court page", () => {
+  it("names who's here now, counting Players who hide their Check-ins without naming them", async () => {
+    const { appwrite, core } = await checkInSetup();
+    const cy = { id: "player-3", name: "Cy" };
+    await core.ensurePlayer({ $id: cy.id, name: "Cy Lim", email: "cy@example.com" });
+    await hideCheckIns(appwrite, ben.id);
+    await hideCheckIns(appwrite, cy.id);
+    await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
+    await core.checkIn(ben, "usls-coliseum", atUsls, NOW);
+    await core.checkIn(cy, "usls-coliseum", atUsls, NOW);
+    await core.checkIn(demo, "alijis-covered-court", undefined, NOW);
+
+    const asAna = await core.courtPage(viewer, "usls-coliseum", NOW);
+    const asBen = await core.courtPage(ben, "usls-coliseum", NOW);
+
+    expect(asAna?.court).toMatchObject({ name: "USLS Coliseum", hereNow: 3, hiddenCount: 2, checkedIn: true });
+    expect(asAna?.court.named.map((p) => p.displayName)).toEqual(["Ana Cruz"]);
+    expect(asBen?.court).toMatchObject({ hereNow: 3, hiddenCount: 1, checkedIn: true });
+    expect(asBen?.court.named.map((p) => p.displayName)).toEqual(["Ana Cruz", "Ben Reyes"]);
+  });
+
+  it("counts a Player once when a double tap leaves them two Check-ins", async () => {
+    const { core } = await checkInSetup();
+
+    await Promise.all([
+      core.checkIn(viewer, "usls-coliseum", atUsls, NOW),
+      core.checkIn(viewer, "usls-coliseum", atUsls, NOW),
+    ]);
+
+    expect((await core.courtPage(viewer, "usls-coliseum", NOW))?.court).toMatchObject({ hereNow: 1, hiddenCount: 0 });
+  });
+
+  it("shows an empty Court's attributes, and nothing for a Court that doesn't exist", async () => {
+    const { core } = await checkInSetup();
+
+    expect(await core.courtPage(viewer, "alijis-covered-court", NOW)).toEqual({
+      court: {
+        id: "alijis-covered-court",
+        name: "Alijis Covered Court",
+        address: "Alijis, Bacolod",
+        lat: 10.63671,
+        lng: 122.95036,
+        hoops: 1,
+        indoor: false,
+        timeZone: "Asia/Manila",
+        hereNow: 0,
+        named: [],
+        hiddenCount: 0,
+        checkedIn: false,
+      },
+      usesDeviceLocation: true,
+    });
+    expect((await core.courtPage(demo, "alijis-covered-court", NOW))?.usesDeviceLocation).toBe(false);
+    expect(await core.courtPage(viewer, "no-such-court", NOW)).toBeNull();
   });
 });
 
