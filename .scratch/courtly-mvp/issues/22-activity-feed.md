@@ -4,7 +4,7 @@
 
 **Blocked by:** 21
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Derived at read time: per-type queries with `$createdAt` < cursor, merged, 20 kept, cursor = 20th item's time; designed so Achievement Activity (ticket 23) is one more query
 - [x] Joins only with `isHost = false`; leaving removes the Activity
@@ -13,7 +13,7 @@
 - [x] Referenced Players and games batch-fetched per page; Courts batch-fetched per page too, not cached (decided, see comments)
 - [x] Check in, Check out, create, Join, leave and cancel revalidate so own actions appear immediately; pull-to-refresh works
 - [x] Core tests cover merge, order, pagination boundary, hidden rule, badge
-- [ ] Hand-check at phone width (no browser in the agent session): the Feed tab, "Load more", the Cancelled badge, your own action showing right away, pull-to-refresh, Recent Activity on the Profile tab
+- [x] Hand-check at phone width (no browser in the agent session): the Feed tab, "Load more", the Cancelled badge, your own action showing right away, pull-to-refresh, Recent Activity on the Profile tab
 
 ## Comments
 
@@ -31,3 +31,5 @@ Own actions show immediately: the Feed and Profile pages are dynamic, and the ro
 Live project: the feed and cursor queries work (about 250 ms per page). A cursor taken from the middle of a page returned exactly the older Activities, in order. A signed-in production render of `/feed` and `/profile` showed Check-ins, Joins, created Pickup Games and the Cancelled badge.
 
 2026-12-06, review: Achievement Activity has no Court, so ticket 23 adds an `achievement` kind with its own fields (and a line in the list) alongside its query; the query-per-kind merge is unchanged.
+
+2026-12-06: hand-check passed; merged to main. Resolved.
