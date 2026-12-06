@@ -57,3 +57,20 @@ export async function checkOut() {
   await courtly((c) => c.checkOut(viewer, new Date()));
   refresh();
 }
+
+export type CreateGameState = { ok: true } | { error: "invalid-input" } | null;
+
+export async function createGame(_previous: CreateGameState, form: FormData): Promise<CreateGameState> {
+  const viewer = await requireViewer();
+  const text = (key: string) => String(form.get(key) ?? "");
+  const input = {
+    courtId: text("courtId"),
+    date: text("date"),
+    time: text("time"),
+    maxPlayers: Number(text("maxPlayers")), // "" becomes 0, which core rejects
+    skillLevel: text("skillLevel") || undefined, // "Any" sends ""
+  };
+  const result = await courtly((c) => c.createGame(viewer, input, new Date()));
+  if ("ok" in result) refresh();
+  return result;
+}

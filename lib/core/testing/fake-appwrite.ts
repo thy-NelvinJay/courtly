@@ -6,6 +6,7 @@ import config from "../../../appwrite.config.json";
 import type { Deps } from "../index.ts";
 
 type Row = Models.DefaultRow;
+type Operation = { action: string; tableId: string; rowId: string; data?: Record<string, unknown> };
 type Query = { method: string; attribute?: string; values?: unknown[] };
 type Column = {
   key: string;
@@ -69,6 +70,8 @@ export function createFakeAppwrite() {
   const sessions = new Map<string, string>(); // secret -> userId
   const tokens = new Map<string, string>(); // sign-in token secret -> userId
   const outbox: { email: string; link: string }[] = [];
+  const transactions = new Map<string, Operation[]>(); // staged operations by transaction ID
+  let failingTable: string | undefined; // the next write to it fails
   let paused = false;
   let sequence = 0;
 
@@ -82,6 +85,10 @@ export function createFakeAppwrite() {
   };
 
   function write(tableId: string, rowId: string, data: Record<string, unknown>, existing?: Row): Row {
+    if (tableId === failingTable) {
+      failingTable = undefined;
+      throw err("Server Error", 500, "general_server_error");
+    }
     const { columns, unique } = schema(tableId);
     for (const key of Object.keys(data))
       if (!key.startsWith("$") && !columns.some((c) => c.key === key))
@@ -157,9 +164,7 @@ export function createFakeAppwrite() {
     },
     async createRow({ tableId, rowId, data }) {
       guard();
-      if (rowsOf(tableId).has(rowId))
-        throw err("Row with the requested ID already exists.", 409, "row_already_exists");
-      return write(tableId, rowId, data);
+      return create(tableId, rowId, data);
     },
     async updateRow({ tableId, rowId, data }) {
       guard();
@@ -167,7 +172,49 @@ export function createFakeAppwrite() {
       if (!row) throw err("Row with the requested ID could not be found.", 404, "row_not_found");
       return write(tableId, rowId, data, row);
     },
+    async createTransaction() {
+      guard();
+      const $id = crypto.randomUUID();
+      transactions.set($id, []);
+      return transaction($id);
+    },
+    async createOperations({ transactionId, operations = [] }) {
+      guard();
+      staged(transactionId).push(...(operations as Operation[]));
+      return transaction(transactionId);
+    },
+    async updateTransaction({ transactionId, commit, rollback }) {
+      guard();
+      const operations = staged(transactionId);
+      transactions.delete(transactionId);
+      if (rollback || !commit) return transaction(transactionId);
+      // All or nothing: restore every table if any operation fails.
+      const before = new Map([...tables].map(([id, rows]) => [id, new Map(rows)]));
+      try {
+        for (const { action, tableId, rowId, data = {} } of operations) {
+          if (action !== "create") throw new Error(`fake-appwrite: unsupported transaction action "${action}"`);
+          create(tableId, rowId, data);
+        }
+      } catch (e) {
+        tables.clear();
+        for (const [id, rows] of before) tables.set(id, rows);
+        throw e;
+      }
+      return transaction(transactionId);
+    },
   };
+
+  function create(tableId: string, rowId: string, data: Record<string, unknown>) {
+    if (rowsOf(tableId).has(rowId)) throw err("Row with the requested ID already exists.", 409, "row_already_exists");
+    return write(tableId, rowId, data);
+  }
+
+  function staged(transactionId: string) {
+    const operations = transactions.get(transactionId);
+    if (!operations) throw err("Transaction with the requested ID could not be found.", 404, "transaction_not_found");
+    return operations;
+  }
+  const transaction = ($id: string) => ({ $id }) as Models.Transaction;
 
   const usersService: Deps["users"] = {
     async get({ userId }) {
@@ -257,6 +304,10 @@ export function createFakeAppwrite() {
     deps: { tablesDB, users: usersService, account, accountFor, log: () => {} } satisfies Deps,
     /** Links the fake "emailed" to an address, oldest first. */
     inbox: (email: string) => outbox.filter((m) => m.email === email).map((m) => m.link),
+    /** The next write to `tableId` fails with a 500, inside a transaction or not. */
+    failWritesTo: (tableId: string) => {
+      failingTable = tableId;
+    },
     /** Every later call fails with Appwrite's `403 project_paused`. */
     pause: () => {
       paused = true;
