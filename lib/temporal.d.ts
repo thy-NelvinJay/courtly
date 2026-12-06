@@ -6,5 +6,13 @@ declare namespace Temporal {
   }
   class ZonedDateTime {
     readonly epochMilliseconds: number;
+    toPlainDate(): PlainDate;
+  }
+  class PlainDate {
+    toString(): string;
+  }
+  class Instant {
+    static fromEpochMilliseconds(epochMilliseconds: number): Instant;
+    toZonedDateTimeISO(timeZone: string): ZonedDateTime;
   }
 }

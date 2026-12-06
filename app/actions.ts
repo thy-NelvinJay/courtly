@@ -58,7 +58,7 @@ export async function checkOut() {
   refresh();
 }
 
-export type CreateGameState = { created: true } | { error: "invalid-input" } | null;
+export type CreateGameState = { ok: true } | { error: "invalid-input" } | null;
 
 export async function createGame(_previous: CreateGameState, form: FormData): Promise<CreateGameState> {
   const viewer = await requireViewer();
@@ -71,7 +71,6 @@ export async function createGame(_previous: CreateGameState, form: FormData): Pr
     skillLevel: text("skillLevel") || undefined, // "Any" sends ""
   };
   const result = await courtly((c) => c.createGame(viewer, input, new Date()));
-  if ("error" in result) return result;
-  refresh();
-  return { created: true };
+  if ("ok" in result) refresh();
+  return result;
 }

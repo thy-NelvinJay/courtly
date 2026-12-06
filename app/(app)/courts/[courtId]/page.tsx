@@ -6,7 +6,7 @@ import { Avatar } from "@/components/avatar";
 import { courtly, requireViewer } from "@/lib/courtly";
 import { CheckIn } from "../check-in";
 import { courtFacts } from "../court-facts";
-import { formatGameStart, localDate } from "../game-time";
+import { formatGameStart } from "../game-time";
 import { CreateGameForm } from "./create-game-form";
 
 export default function CourtPage({ params }: { params: Promise<{ courtId: string }> }) {
@@ -27,10 +27,9 @@ export default function CourtPage({ params }: { params: Promise<{ courtId: strin
 
 async function CourtDetail({ courtId }: { courtId: string }) {
   const viewer = await requireViewer();
-  const now = new Date();
-  const page = await courtly((c) => c.courtPage(viewer, courtId, now));
+  const page = await courtly((c) => c.courtPage(viewer, courtId, new Date()));
   if (!page) notFound();
-  const { court, games, usesDeviceLocation } = page;
+  const { court, games, newGameDates, usesDeviceLocation } = page;
   return (
     // Bottom padding keeps the fixed Check in bar from covering the last of the page.
     <div className="pb-20">
@@ -83,8 +82,8 @@ async function CourtDetail({ courtId }: { courtId: string }) {
           <CreateGameForm
             courtId={court.id}
             timeZone={court.timeZone}
-            minDate={localDate(now, court.timeZone)}
-            maxDate={localDate(new Date(now.getTime() + 14 * 24 * 3600_000), court.timeZone)}
+            minDate={newGameDates.min}
+            maxDate={newGameDates.max}
           />
         </details>
       </section>

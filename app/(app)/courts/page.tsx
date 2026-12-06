@@ -65,7 +65,7 @@ async function CourtList() {
               </p>
               {court.nextGame && (
                 <p className="text-sm">
-                  {court.nextGame.state === "on-now" ? "On now" : "Next game"}:{" "}
+                  {court.nextGame.state === "on-now" ? "On now" : "Next Pickup Game"}:{" "}
                   {formatGameStart(court.nextGame.startsAt, court.timeZone)} · {court.nextGame.spotsTaken}/
                   {court.nextGame.maxPlayers} players
                 </p>

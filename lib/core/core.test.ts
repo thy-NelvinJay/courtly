@@ -321,6 +321,7 @@ describe("Court page", () => {
         checkedIn: false,
       },
       games: [],
+      newGameDates: { min: "2026-12-06", max: "2026-12-20" }, // Manila dates, today to 14 days ahead
       usesDeviceLocation: true,
     });
     expect((await core.courtPage(demo, "alijis-covered-court", NOW))?.usesDeviceLocation).toBe(false);
@@ -385,26 +386,28 @@ describe("Pickup Games", () => {
     await core.seed(CSV + `"Rucker Park","155th St, New York","40.82963","-73.93648",6,false,America/New_York
 `);
     const beforeChange = new Date("2027-03-10T12:00:00.000Z"); // US clocks go forward on 14 Mar 2027
-    const at = (date: string) => ({ courtId: "rucker-park", date, time: "18:00", maxPlayers: 10 });
+    const at = (date: string, time = "18:00") => ({ courtId: "rucker-park", date, time, maxPlayers: 10 });
 
     await core.createGame(viewer, at("2027-03-13"), beforeChange);
+    await core.createGame(viewer, at("2027-03-14", "02:30"), beforeChange); // skipped: clocks jump 02:00 to 03:00
     await core.createGame(viewer, at("2027-03-15"), beforeChange);
 
     expect((await core.courtPage(viewer, "rucker-park", beforeChange))?.games.map((g) => g.startsAt)).toEqual([
       "2027-03-13T23:00:00.000Z", // 18:00 EST, UTC-5
+      "2027-03-14T07:30:00.000Z", // moved forward to 03:30 EDT
       "2027-03-15T22:00:00.000Z", // 18:00 EDT, UTC-4
     ]);
   });
-  it("creates neither the game nor the Host's Join when the transaction fails", async () => {
+  it("creates neither the Pickup Game nor the Host's Join when the Join can't be written", async () => {
     const { appwrite, core } = await checkInSetup();
-    appwrite.failNextCommit();
+    appwrite.failWritesTo("joins");
 
     await expect(core.createGame(viewer, tomorrowEvening, NOW)).rejects.toThrow();
 
     expect((await core.courtPage(viewer, "usls-coliseum", NOW))?.games).toEqual([]);
   });
 
-  it("shows a game as upcoming, then on now for 2 hours from its start, then drops it", async () => {
+  it("shows a Pickup Game as upcoming, then on now for 2 hours from its start, then drops it", async () => {
     const { core } = await checkInSetup();
     await core.createGame(viewer, { ...tomorrowEvening, date: "2026-12-06", time: "19:00" }, NOW); // 1h from NOW
     const start = NOW.getTime() + 3600_000;
@@ -416,7 +419,7 @@ describe("Pickup Games", () => {
     expect(await statesAt(start + 2 * 3600_000 - 1)).toEqual(["on-now"]);
     expect(await statesAt(start + 2 * 3600_000)).toEqual([]);
   });
-  it("shows each Court row's next game with players and max", async () => {
+  it("shows each Court row's next Pickup Game with players and max", async () => {
     const { core } = await checkInSetup();
     await core.createGame(viewer, { ...tomorrowEvening, date: "2026-12-08", maxPlayers: 12 }, NOW);
     await core.createGame(ben, { ...tomorrowEvening, skillLevel: "beginner" }, NOW);

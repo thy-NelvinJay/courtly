@@ -71,7 +71,7 @@ export function createFakeAppwrite() {
   const tokens = new Map<string, string>(); // sign-in token secret -> userId
   const outbox: { email: string; link: string }[] = [];
   const transactions = new Map<string, Operation[]>(); // staged operations by transaction ID
-  let failNextCommit = false;
+  let failingTable: string | undefined; // the next write to it fails
   let paused = false;
   let sequence = 0;
 
@@ -85,6 +85,10 @@ export function createFakeAppwrite() {
   };
 
   function write(tableId: string, rowId: string, data: Record<string, unknown>, existing?: Row): Row {
+    if (tableId === failingTable) {
+      failingTable = undefined;
+      throw err("Server Error", 500, "general_server_error");
+    }
     const { columns, unique } = schema(tableId);
     for (const key of Object.keys(data))
       if (!key.startsWith("$") && !columns.some((c) => c.key === key))
@@ -160,9 +164,7 @@ export function createFakeAppwrite() {
     },
     async createRow({ tableId, rowId, data }) {
       guard();
-      if (rowsOf(tableId).has(rowId))
-        throw err("Row with the requested ID already exists.", 409, "row_already_exists");
-      return write(tableId, rowId, data);
+      return create(tableId, rowId, data);
     },
     async updateRow({ tableId, rowId, data }) {
       guard();
@@ -186,18 +188,12 @@ export function createFakeAppwrite() {
       const operations = staged(transactionId);
       transactions.delete(transactionId);
       if (rollback || !commit) return transaction(transactionId);
-      if (failNextCommit) {
-        failNextCommit = false;
-        throw err("Server Error", 500, "general_server_error");
-      }
       // All or nothing: restore every table if any operation fails.
       const before = new Map([...tables].map(([id, rows]) => [id, new Map(rows)]));
       try {
         for (const { action, tableId, rowId, data = {} } of operations) {
           if (action !== "create") throw new Error(`fake-appwrite: unsupported transaction action "${action}"`);
-          if (rowsOf(tableId).has(rowId))
-            throw err("Row with the requested ID already exists.", 409, "row_already_exists");
-          write(tableId, rowId, data);
+          create(tableId, rowId, data);
         }
       } catch (e) {
         tables.clear();
@@ -207,6 +203,11 @@ export function createFakeAppwrite() {
       return transaction(transactionId);
     },
   };
+
+  function create(tableId: string, rowId: string, data: Record<string, unknown>) {
+    if (rowsOf(tableId).has(rowId)) throw err("Row with the requested ID already exists.", 409, "row_already_exists");
+    return write(tableId, rowId, data);
+  }
 
   function staged(transactionId: string) {
     const operations = transactions.get(transactionId);
@@ -303,9 +304,9 @@ export function createFakeAppwrite() {
     deps: { tablesDB, users: usersService, account, accountFor, log: () => {} } satisfies Deps,
     /** Links the fake "emailed" to an address, oldest first. */
     inbox: (email: string) => outbox.filter((m) => m.email === email).map((m) => m.link),
-    /** The next transaction commit fails, writing nothing. */
-    failNextCommit: () => {
-      failNextCommit = true;
+    /** The next write to `tableId` fails with a 500, inside a transaction or not. */
+    failWritesTo: (tableId: string) => {
+      failingTable = tableId;
     },
     /** Every later call fails with Appwrite's `403 project_paused`. */
     pause: () => {

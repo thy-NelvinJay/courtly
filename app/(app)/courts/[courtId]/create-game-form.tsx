@@ -53,7 +53,7 @@ export function CreateGameForm({
       </div>
       {/* Always mounted so screen readers announce the result. */}
       <p role="status" className="text-sm empty:hidden">
-        {state && "created" in state && "Pickup Game created."}
+        {state && "ok" in state && "Pickup Game created."}
         {state && "error" in state && (
           <span className="text-destructive">Pick a start within the next 14 days and 2–20 players.</span>
         )}

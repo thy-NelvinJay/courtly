@@ -73,7 +73,7 @@ export type Game = {
   startsAt: string;
   maxPlayers: number;
   spotsTaken: number;
-  skillLevel: string | null;
+  skillLevel: SkillLevel | null;
   state: "upcoming" | "on-now";
 };
 
@@ -98,10 +98,15 @@ const isDemo = (viewer: Viewer) => viewer.id === DEMO_PLAYER_ID;
 const running = (now: Date) => Query.greaterThan("endsAt", now.toISOString());
 
 const CHECK_IN_HOURS = 2;
+/** Both the furthest a Player may be from the Court and the worst GPS accuracy accepted. */
+const CHECK_IN_METRES = 200;
+
 /** A Pickup Game is "on now" for this long after it starts, then past. */
 const GAME_HOURS = 2;
 const GAME_MAX_DAYS_AHEAD = 14;
-const SKILL_LEVELS = ["beginner", "intermediate", "advanced"];
+const MAX_PLAYERS = 20;
+const SKILL_LEVELS = ["beginner", "intermediate", "advanced"] as const;
+export type SkillLevel = (typeof SKILL_LEVELS)[number];
 
 /** The UTC start of a Court-local "YYYY-MM-DD" date and "HH:MM" time, or null if either is malformed or not a real date. */
 function localStart(date: string, time: string, timeZone: string): Date | null {
@@ -113,8 +118,10 @@ function localStart(date: string, time: string, timeZone: string): Date | null {
     return null; // RangeError: e.g. 30 February or 25:00
   }
 }
-/** Both the furthest a Player may be from the Court and the worst GPS accuracy accepted. */
-const CHECK_IN_METRES = 200;
+
+/** The Court-local "YYYY-MM-DD" date at a moment. */
+const localDate = (at: Date, timeZone: string) =>
+  Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
 
 /** False for NaN and out-of-range coordinates. */
 const onEarth = ({ lat, lng }: Location) => Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -250,6 +257,23 @@ export function createCore(deps: Deps) {
     });
   }
 
+  /** Players by ID (duplicates fine), skipping the read when there are none. */
+  async function playersByIds(ids: string[]): Promise<Player[]> {
+    const unique = [...new Set(ids)];
+    const chunks = [];
+    for (let i = 0; i < unique.length; i += 100) chunks.push(unique.slice(i, i + 100)); // Appwrite takes 100 values per query
+    const pages = await Promise.all(
+      chunks.map((chunk) =>
+        tablesDB.listRows({
+          databaseId: DB,
+          tableId: "players",
+          queries: [Query.equal("$id", chunk), Query.limit(chunk.length)],
+        }),
+      ),
+    );
+    return pages.flatMap(({ rows }) => rows.map((p) => ({ id: p.$id, displayName: p.displayName })));
+  }
+
   /** Looks up who's here now at a Court, as `viewer` sees it; `onlyAt` limits the read to one Court. */
   async function whoIsHere(viewer: Viewer, now: Date, onlyAt?: string): Promise<(courtId: string) => HereNow> {
     // shortcut: only the first 100 Check-ins here now count; page through them if that's ever exceeded.
@@ -259,19 +283,10 @@ export function createCore(deps: Deps) {
       queries: [running(now), ...(onlyAt ? [Query.equal("courtId", onlyAt)] : []), Query.limit(100)],
     });
     const shown = (c: Models.DefaultRow) => !c.hidden || c.playerId === viewer.id;
-    const shownIds = active.filter(shown).map((c) => c.playerId);
-    const players = shownIds.length
-      ? await tablesDB.listRows({
-          databaseId: DB,
-          tableId: "players",
-          queries: [Query.equal("$id", shownIds), Query.limit(shownIds.length)],
-        })
-      : { rows: [] };
+    const players = await playersByIds(active.filter(shown).map((c) => c.playerId));
     return (id) => {
       const here = active.filter((c) => c.courtId === id);
-      const named = players.rows
-        .filter((p) => here.some((c) => c.playerId === p.$id && shown(c)))
-        .map((p) => ({ id: p.$id, displayName: p.displayName }));
+      const named = players.filter((p) => here.some((c) => c.playerId === p.id && shown(c)));
       // Count Players, not rows: a double-tap race can leave one Player with two Check-ins.
       const hereNow = new Set(here.map((c) => c.playerId)).size;
       return { hereNow, named, hiddenCount: hereNow - named.length, checkedIn: here.some((c) => c.playerId === viewer.id) };
@@ -287,7 +302,7 @@ export function createCore(deps: Deps) {
         ...(onlyAt ? [Query.equal("courtId", onlyAt)] : []),
         Query.greaterThan("startsAt", new Date(now.getTime() - GAME_HOURS * 3600_000).toISOString()),
         Query.orderAsc("startsAt"),
-        // shortcut: the first 100 current games across all Courts; query per Court if a city ever has more.
+        // shortcut: the first 100 current Pickup Games across all Courts; query per Court if a city ever has more.
         Query.limit(100),
       ],
     });
@@ -310,22 +325,17 @@ export function createCore(deps: Deps) {
     const { rows: joins } = await tablesDB.listRows({
       databaseId: DB,
       tableId: "joins",
-      queries: [Query.equal("gameId", games.map((g) => g.$id)), Query.orderAsc("$createdAt"), Query.limit(100 * 20)], // 20 Players max each
+      queries: [Query.equal("gameId", games.map((g) => g.$id)), Query.orderAsc("$createdAt"), Query.limit(100 * MAX_PLAYERS)],
     });
-    const playerIds = [...new Set(joins.map((j) => j.playerId))];
-    const { rows: players } = await tablesDB.listRows({
-      databaseId: DB,
-      tableId: "players",
-      queries: [Query.equal("$id", playerIds), Query.limit(playerIds.length)],
-    });
+    const players = await playersByIds(joins.map((j) => j.playerId));
     return games.map((g) => ({
       ...toGame(g, now),
       roster: joins
         .filter((j) => j.gameId === g.$id)
         .sort((a, b) => Number(b.isHost) - Number(a.isHost))
         .flatMap((j) => {
-          const p = players.find((p) => p.$id === j.playerId);
-          return p ? [{ id: p.$id, displayName: p.displayName, isHost: j.isHost }] : [];
+          const p = players.find((p) => p.id === j.playerId);
+          return p ? [{ ...p, isHost: j.isHost }] : [];
         }),
     }));
   }
@@ -445,20 +455,34 @@ export function createCore(deps: Deps) {
       viewer: Viewer,
       courtId: string,
       now: Date,
-    ): Promise<{ court: Court & HereNow; games: GameWithRoster[]; usesDeviceLocation: boolean } | null> {
+    ): Promise<{
+      court: Court & HereNow;
+      games: GameWithRoster[];
+      /** Court-local "YYYY-MM-DD" bounds for a new Pickup Game's date picker. */
+      newGameDates: { min: string; max: string };
+      usesDeviceLocation: boolean;
+    } | null> {
       const [court, hereAt, games] = await Promise.all([
         findCourt(courtId),
         whoIsHere(viewer, now, courtId),
         gamesAt(courtId, now),
       ]);
-      return court && { court: { ...court, ...hereAt(court.id) }, games, usesDeviceLocation: !isDemo(viewer) };
+      if (!court) return null;
+      const latest = new Date(now.getTime() + GAME_MAX_DAYS_AHEAD * 24 * 3600_000);
+      return {
+        court: { ...court, ...hereAt(court.id) },
+        games,
+        newGameDates: { min: localDate(now, court.timeZone), max: localDate(latest, court.timeZone) },
+        usesDeviceLocation: !isDemo(viewer),
+      };
     },
 
     /** Creates a Pickup Game with the Player as Host and first Join, in one transaction. */
     async createGame(viewer: Viewer, input: NewGame, now: Date): Promise<{ ok: true } | { error: "invalid-input" }> {
       const { maxPlayers, skillLevel } = input;
-      if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > 20) return { error: "invalid-input" };
-      if (skillLevel !== undefined && !SKILL_LEVELS.includes(skillLevel)) return { error: "invalid-input" };
+      if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > MAX_PLAYERS) return { error: "invalid-input" };
+      if (skillLevel !== undefined && !(SKILL_LEVELS as readonly string[]).includes(skillLevel))
+        return { error: "invalid-input" };
       const court = await findCourt(input.courtId);
       const startsAt = court && localStart(input.date, input.time, court.timeZone);
       const latest = now.getTime() + GAME_MAX_DAYS_AHEAD * 24 * 3600_000;
