@@ -67,7 +67,10 @@ export type HereNow = { hereNow: number; named: Player[]; hiddenCount: number; c
 /** A Pickup Game form's input; `date` and `time` are the Court's local "YYYY-MM-DD" and "HH:MM". */
 export type NewGame = { courtId: string; date: string; time: string; maxPlayers: number; skillLevel?: string };
 
-/** An upcoming or on-now Pickup Game; `startsAt` is UTC ISO. */
+/**
+ * An upcoming or on-now Pickup Game as one Player sees it; `startsAt` is UTC ISO. `joined` is true
+ * when the viewer has a Join (the Host always does), `hosting` when they are its Host.
+ */
 export type Game = {
   id: string;
   startsAt: string;
@@ -75,7 +78,20 @@ export type Game = {
   spotsTaken: number;
   skillLevel: SkillLevel | null;
   state: "upcoming" | "on-now";
+  cancelled: boolean;
+  joined: boolean;
+  hosting: boolean;
 };
+
+/** Why a Join, leave or cancel was refused. */
+export type GameError =
+  | "invalid-input"
+  | "game-started"
+  | "game-cancelled"
+  | "game-full"
+  | "already-joined"
+  | "not-host"
+  | "host-cannot-leave";
 
 /** A Pickup Game with its Players, the Host first. */
 export type GameWithRoster = Game & { roster: (Player & { isHost: boolean })[] };
@@ -293,6 +309,18 @@ export function createCore(deps: Deps) {
     };
   }
 
+  /** The Pickup Game row, or null for an unknown or malformed ID. */
+  async function findGame(gameId: string) {
+    return tablesDB.getRow({ databaseId: DB, tableId: "games", rowId: gameId }).catch((e) => {
+      if (errorCode(e) === 404 || errorCode(e) === 400) return null;
+      throw e;
+    });
+  }
+
+  /** Why a Pickup Game's roster is frozen (Join, leave and cancel all lock), or null if it isn't. */
+  const frozen = (game: Models.DefaultRow, now: Date): GameError | null =>
+    game.cancelled ? "game-cancelled" : new Date(game.startsAt) <= now ? "game-started" : null;
+
   /** Upcoming and on-now Pickup Games rows (at every Court, or only at `onlyAt`), soonest first. */
   async function currentGames(now: Date, onlyAt?: string) {
     const { rows } = await tablesDB.listRows({
@@ -309,17 +337,20 @@ export function createCore(deps: Deps) {
     return rows;
   }
 
-  const toGame = (g: Models.DefaultRow, now: Date): Game => ({
+  const toGame = (g: Models.DefaultRow, now: Date, viewer: Viewer, joined: boolean): Game => ({
     id: g.$id,
     startsAt: new Date(g.startsAt).toISOString(),
     maxPlayers: g.maxPlayers,
     spotsTaken: g.spotsTaken,
     skillLevel: g.skillLevel ?? null,
     state: new Date(g.startsAt) <= now ? "on-now" : "upcoming",
+    cancelled: g.cancelled,
+    joined,
+    hosting: g.hostId === viewer.id,
   });
 
   /** A Court's upcoming and on-now Pickup Games, soonest first, with rosters. */
-  async function gamesAt(courtId: string, now: Date): Promise<GameWithRoster[]> {
+  async function gamesAt(courtId: string, now: Date, viewer: Viewer): Promise<GameWithRoster[]> {
     const games = await currentGames(now, courtId);
     if (!games.length) return [];
     const { rows: joins } = await tablesDB.listRows({
@@ -329,7 +360,7 @@ export function createCore(deps: Deps) {
     });
     const players = await playersByIds(joins.map((j) => j.playerId));
     return games.map((g) => ({
-      ...toGame(g, now),
+      ...toGame(g, now, viewer, joins.some((j) => j.gameId === g.$id && j.playerId === viewer.id)),
       roster: joins
         .filter((j) => j.gameId === g.$id)
         .sort((a, b) => Number(b.isHost) - Number(a.isHost))
@@ -435,9 +466,20 @@ export function createCore(deps: Deps) {
         whoIsHere(viewer, now),
         currentGames(now),
       ]);
+      // A row's next Pickup Game is one the viewer can still Join: not started, not cancelled.
+      const joinable = games.filter((g) => new Date(g.startsAt) > now && !g.cancelled);
+      const nextIds = [...new Set(rows.map((r) => joinable.find((g) => g.courtId === r.$id)?.$id).filter((id) => id !== undefined))];
+      const { rows: myJoins } = nextIds.length
+        ? await tablesDB.listRows({
+            databaseId: DB,
+            tableId: "joins",
+            queries: [Query.equal("playerId", viewer.id), Query.equal("gameId", nextIds), Query.limit(nextIds.length)],
+          })
+        : { rows: [] };
       const courts = rows.map((r) => {
-        const next = games.find((g) => g.courtId === r.$id);
-        return { ...toCourt(r), ...hereAt(r.$id), nextGame: next ? toGame(next, now) : null };
+        const next = joinable.find((g) => g.courtId === r.$id);
+        const joined = !!next && myJoins.some((j) => j.gameId === next.$id);
+        return { ...toCourt(r), ...hereAt(r.$id), nextGame: next ? toGame(next, now, viewer, joined) : null };
       });
       const demo = isDemo(viewer);
       const from = demo ? courts.find((c) => c.id === DEMO_COURT_ID) : location;
@@ -465,7 +507,7 @@ export function createCore(deps: Deps) {
       const [court, hereAt, games] = await Promise.all([
         findCourt(courtId),
         whoIsHere(viewer, now, courtId),
-        gamesAt(courtId, now),
+        gamesAt(courtId, now, viewer),
       ]);
       if (!court) return null;
       const latest = new Date(now.getTime() + GAME_MAX_DAYS_AHEAD * 24 * 3600_000);
@@ -475,6 +517,87 @@ export function createCore(deps: Deps) {
         newGameDates: { min: localDate(now, court.timeZone), max: localDate(latest, court.timeZone) },
         usesDeviceLocation: !isDemo(viewer),
       };
+    },
+
+    /** Takes a spot in a Pickup Game; the spot count can't pass `maxPlayers`, even under simultaneous Joins. */
+    async joinGame(viewer: Viewer, gameId: string, now: Date): Promise<{ ok: true } | { error: GameError }> {
+      const game = await findGame(gameId);
+      if (!game) return { error: "invalid-input" };
+      const locked = frozen(game, now);
+      if (locked) return { error: locked };
+      const { $id: transactionId } = await tablesDB.createTransaction();
+      await tablesDB.createOperations({
+        transactionId,
+        // Join first: replayed in order, so an existing Join reports already-joined before a full game reports game-full.
+        operations: [
+          {
+            action: "create",
+            databaseId: DB,
+            tableId: "joins",
+            rowId: ID.unique(),
+            data: { gameId, playerId: viewer.id, isHost: false },
+          },
+          {
+            action: "increment",
+            databaseId: DB,
+            tableId: "games",
+            rowId: gameId,
+            data: { column: "spotsTaken", value: 1, max: game.maxPlayers },
+          },
+        ],
+      });
+      try {
+        await tablesDB.updateTransaction({ transactionId, commit: true });
+      } catch (e) {
+        // Checked against the live project: the joins unique index fails a commit as 409 transaction_conflict,
+        // the spot bound as 400 attribute_limit_exceeded.
+        if (errorCode(e) === 409) return { error: "already-joined" };
+        if ((e as { type?: string }).type === "attribute_limit_exceeded") return { error: "game-full" };
+        throw e;
+      }
+      return { ok: true };
+    },
+
+    /** Gives up the Player's spot; not leaving is fine. The Host can't leave, only cancel. */
+    async leaveGame(viewer: Viewer, gameId: string, now: Date): Promise<{ ok: true } | { error: GameError }> {
+      const game = await findGame(gameId);
+      if (!game) return { error: "invalid-input" };
+      const locked = frozen(game, now);
+      if (locked) return { error: locked };
+      if (game.hostId === viewer.id) return { error: "host-cannot-leave" };
+      const { rows } = await tablesDB.listRows({
+        databaseId: DB,
+        tableId: "joins",
+        queries: [Query.equal("gameId", gameId), Query.equal("playerId", viewer.id), Query.limit(1)],
+      });
+      if (!rows.length) return { ok: true };
+      const { $id: transactionId } = await tablesDB.createTransaction();
+      await tablesDB.createOperations({
+        transactionId,
+        operations: [
+          { action: "delete", databaseId: DB, tableId: "joins", rowId: rows[0].$id }, // no `data`: live Appwrite rejects an object here
+          {
+            action: "decrement",
+            databaseId: DB,
+            tableId: "games",
+            rowId: gameId,
+            data: { column: "spotsTaken", value: 1, min: 1 }, // the Host's spot stays taken
+          },
+        ],
+      });
+      await tablesDB.updateTransaction({ transactionId, commit: true });
+      return { ok: true };
+    },
+
+    /** Calls off a Pickup Game before it starts; Host only. Joins stay (they still count toward Achievements). */
+    async cancelGame(viewer: Viewer, gameId: string, now: Date): Promise<{ ok: true } | { error: GameError }> {
+      const game = await findGame(gameId);
+      if (!game) return { error: "invalid-input" };
+      const locked = frozen(game, now);
+      if (locked) return { error: locked };
+      if (game.hostId !== viewer.id) return { error: "not-host" };
+      await tablesDB.updateRow({ databaseId: DB, tableId: "games", rowId: gameId, data: { cancelled: true } });
+      return { ok: true };
     },
 
     /** Creates a Pickup Game with the Player as Host and first Join, in one transaction. */

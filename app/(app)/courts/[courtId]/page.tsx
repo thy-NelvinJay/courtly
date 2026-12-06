@@ -6,6 +6,7 @@ import { Avatar } from "@/components/avatar";
 import { courtly, requireViewer } from "@/lib/courtly";
 import { CheckIn } from "../check-in";
 import { courtFacts } from "../court-facts";
+import { GameActions } from "../game-actions";
 import { formatGameStart } from "../game-time";
 import { CreateGameForm } from "./create-game-form";
 
@@ -57,14 +58,23 @@ async function CourtDetail({ courtId }: { courtId: string }) {
         <ul className="space-y-3">
           {games.map((g) => (
             <li key={g.id} className="rounded-lg border p-3">
-              <p className="font-medium">
-                {formatGameStart(g.startsAt, court.timeZone)}
-                {g.state === "on-now" && <span className="ml-2 text-sm text-primary">On now</span>}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {g.spotsTaken}/{g.maxPlayers} players
-                {g.skillLevel && <span className="capitalize"> · {g.skillLevel}</span>}
-              </p>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-medium">
+                    {formatGameStart(g.startsAt, court.timeZone)}
+                    {g.cancelled ? (
+                      <span className="ml-2 text-sm text-destructive">Cancelled</span>
+                    ) : (
+                      g.state === "on-now" && <span className="ml-2 text-sm text-primary">On now</span>
+                    )}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {g.spotsTaken}/{g.maxPlayers} players
+                    {g.skillLevel && <span className="capitalize"> · {g.skillLevel}</span>}
+                  </p>
+                </div>
+                <GameActions game={g} />
+              </div>
               <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
                 {g.roster.map((p) => (
                   <li key={p.id} className="flex items-center gap-1.5">

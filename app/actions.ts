@@ -74,3 +74,22 @@ export async function createGame(_previous: CreateGameState, form: FormData): Pr
   if ("ok" in result) refresh();
   return result;
 }
+
+async function changeGame(gameId: string, change: "joinGame" | "leaveGame" | "cancelGame") {
+  const viewer = await requireViewer();
+  const result = await courtly((c) => c[change](viewer, String(gameId), new Date()));
+  if ("ok" in result) refresh();
+  return result;
+}
+
+export async function joinGame(gameId: string) {
+  return changeGame(gameId, "joinGame");
+}
+
+export async function leaveGame(gameId: string) {
+  return changeGame(gameId, "leaveGame");
+}
+
+export async function cancelGame(gameId: string) {
+  return changeGame(gameId, "cancelGame");
+}
