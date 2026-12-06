@@ -26,6 +26,8 @@
 
 Activity times show in the Court's time zone, labelled, like Pickup Game starts: relative times ("5 minutes ago") need the clock during render, which the React purity lint rule rejects.
 
-Own actions show immediately: the Feed and Profile pages are dynamic, and the router doesn't cache dynamic data (`staleTimes.dynamic` defaults to 0), so opening the tab after acting renders fresh.
+Own actions show immediately: the Feed and Profile pages are dynamic, and the router doesn't cache dynamic data (`staleTimes.dynamic` defaults to 0), so opening the tab after acting fetches fresh data. With Cache Components, a revisited tab stays mounted and keeps its React state, so the list resets its loaded pages whenever a new first page arrives (found in review; untested without a browser, part of the hand-check).
 
 Live project: the feed and cursor queries work (about 250 ms per page). A cursor taken from the middle of a page returned exactly the older Activities, in order. A signed-in production render of `/feed` and `/profile` showed Check-ins, Joins, created Pickup Games and the Cancelled badge.
+
+2026-12-06, review: Achievement Activity has no Court, so ticket 23 adds an `achievement` kind with its own fields (and a line in the list) alongside its query; the query-per-kind merge is unchanged.

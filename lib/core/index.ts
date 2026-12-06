@@ -62,7 +62,7 @@ export type Activity = {
   kind: "check-in" | "created" | "joined";
   at: string;
   player: Player;
-  court: { id: string; name: string; timeZone: string };
+  court: Pick<Court, "id" | "name" | "timeZone">;
   game: { id: string; startsAt: string; cancelled: boolean } | null;
 };
 
@@ -140,8 +140,7 @@ const CHECK_IN_METRES = 200;
 const GAME_HOURS = 2;
 const GAME_MAX_DAYS_AHEAD = 14;
 const MAX_PLAYERS = 20;
-/** Activities per feed page. */
-const PAGE = 20;
+const PAGE_SIZE = 20;
 const SKILL_LEVELS = ["beginner", "intermediate", "advanced"] as const;
 export type SkillLevel = (typeof SKILL_LEVELS)[number];
 
@@ -299,7 +298,7 @@ export function createCore(deps: Deps) {
     return row && toCourt(row);
   }
 
-  /** Players by ID (duplicates fine), skipping the read when there are none. */
+  /** Rows by ID (duplicates fine, missing ones left out), skipping the read when there are none. */
   async function rowsByIds(tableId: string, ids: string[]) {
     const unique = [...new Set(ids)];
     const chunks = [];
@@ -318,7 +317,7 @@ export function createCore(deps: Deps) {
 
   /**
    * A page of Activity, everyone's or one Player's (`playerId`). Each kind is its own query, newest
-   * first; merged, the newest PAGE are kept. Check-ins hidden by their Player show only to that Player.
+   * first; merged, the newest PAGE_SIZE are kept. Check-ins hidden by their Player show only to that Player.
    */
   async function activityPage(viewer: Viewer, cursor: string | undefined, playerId?: string): Promise<ActivityPage> {
     const list = (tableId: string, ...queries: string[]) =>
@@ -327,7 +326,7 @@ export function createCore(deps: Deps) {
           databaseId: DB,
           tableId,
           // One extra row per kind tells whether another page exists.
-          queries: [...queries, ...(cursor ? [Query.lessThan("$createdAt", cursor)] : []), Query.orderDesc("$createdAt"), Query.limit(PAGE + 1)],
+          queries: [...queries, ...(cursor ? [Query.lessThan("$createdAt", cursor)] : []), Query.orderDesc("$createdAt"), Query.limit(PAGE_SIZE + 1)],
         })
         .then(({ rows }) => rows);
     const by = (column: string) => (playerId ? [Query.equal(column, playerId)] : []);
@@ -343,7 +342,7 @@ export function createCore(deps: Deps) {
       ...created.map((r) => ({ kind: "created" as const, row: r, playerId: r.hostId, courtId: r.courtId, gameId: r.$id })),
       ...joins.map((r) => ({ kind: "joined" as const, row: r, playerId: r.playerId, courtId: null, gameId: r.gameId })),
     ].sort((a, b) => Date.parse(b.row.$createdAt) - Date.parse(a.row.$createdAt));
-    const items = merged.slice(0, PAGE);
+    const items = merged.slice(0, PAGE_SIZE);
 
     const games = new Map(created.map((g) => [g.$id, g]));
     const missingGames = items.flatMap((i) => (i.gameId && !games.has(i.gameId) ? [i.gameId] : []));
@@ -356,8 +355,8 @@ export function createCore(deps: Deps) {
     const activities = items.flatMap((i): Activity[] => {
       const player = players.find((p) => p.id === i.playerId);
       const court = courts.find((c) => c.$id === courtOf(i));
-      const game = i.gameId ? games.get(i.gameId) : null;
-      if (!player || !court || game === undefined) return []; // a row whose Player, Court or Pickup Game is gone
+      const game = i.gameId ? (games.get(i.gameId) ?? "gone") : null;
+      if (!player || !court || game === "gone") return []; // a row whose Player, Court or Pickup Game is gone
       return [
         {
           id: `${i.kind}:${i.row.$id}`,
@@ -370,7 +369,7 @@ export function createCore(deps: Deps) {
       ];
     });
     // shortcut: Activities stamped in the same millisecond across a page edge can be skipped, switch to a (time, ID) cursor if that is ever seen.
-    return { activities, nextCursor: merged.length > PAGE ? items[PAGE - 1].row.$createdAt : null };
+    return { activities, nextCursor: merged.length > PAGE_SIZE ? items[PAGE_SIZE - 1].row.$createdAt : null };
   }
 
   /** Looks up who's here now at a Court, as `viewer` sees it; `onlyAt` limits the read to one Court. */

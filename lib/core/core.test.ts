@@ -1,4 +1,4 @@
-import { createCore, DEMO_PLAYER_ID, isProjectPaused } from "./index.ts";
+import { type ActivityPage, createCore, DEMO_PLAYER_ID, isProjectPaused } from "./index.ts";
 import { createFakeAppwrite } from "./testing/fake-appwrite.ts";
 
 const CSV = `name,address,lat,lng,hoops,indoor,timeZone
@@ -586,7 +586,7 @@ describe("Activity feed", () => {
   const checkInAtAlijis = (core: Core, as: typeof viewer) =>
     core.checkIn(as, "alijis-covered-court", { lat: 10.63671, lng: 122.95036, accuracy: 15 }, NOW);
   /** Each Activity as "<Player> <kind> <Court>". */
-  const lines = (page: { activities: { player: { displayName: string }; kind: string; court: { name: string } }[] }) =>
+  const lines = (page: ActivityPage) =>
     page.activities.map((a) => `${a.player.displayName} ${a.kind} ${a.court.name}`);
 
   it("shows Check-ins, Pickup Games created and Joins, newest first", async () => {

@@ -1,4 +1,4 @@
-const startFormat = (timeZone: string) =>
+const courtTimeFormat = (timeZone: string) =>
   new Intl.DateTimeFormat("en", {
     timeZone,
     weekday: "short",
@@ -10,4 +10,4 @@ const startFormat = (timeZone: string) =>
   });
 
 /** A time in a Court's time zone, labelled: "Mon, Dec 7, 6:00 PM GMT+8". */
-export const formatCourtTime = (startsAt: string, timeZone: string) => startFormat(timeZone).format(new Date(startsAt));
+export const formatCourtTime = (at: string, timeZone: string) => courtTimeFormat(timeZone).format(new Date(at));

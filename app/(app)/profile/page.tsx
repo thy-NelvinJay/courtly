@@ -9,7 +9,7 @@ export default function ProfilePage() {
     <>
       <h1 className="mb-4 text-2xl font-semibold">Profile</h1>
       <Suspense>
-        <Placeholder />
+        <ProfileDetail />
       </Suspense>
       <form action={signOut} className="mt-8">
         <SubmitButton variant="outline" pendingLabel="Signing out…">
@@ -20,7 +20,7 @@ export default function ProfilePage() {
   );
 }
 
-async function Placeholder() {
+async function ProfileDetail() {
   const viewer = await requireViewer();
   const activity = await courtly((c) => c.playerActivity(viewer, viewer.id));
   return (

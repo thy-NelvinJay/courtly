@@ -37,8 +37,15 @@ function ActivityItem({ activity: a }: { activity: Activity }) {
 
 /** Activity newest first, with "Load more"; `playerId` limits it to one Player. */
 export function ActivityList({ first, playerId }: { first: ActivityPage; playerId?: string }) {
-  const [pages, setPages] = useState([first]);
+  const [more, setMore] = useState<ActivityPage[]>([]);
+  const [shown, setShown] = useState(first);
+  // Revisited tabs stay mounted (Cache Components keeps their state), so a fresh first page drops the loaded ones.
+  if (shown !== first) {
+    setShown(first);
+    setMore([]);
+  }
   const [pending, startTransition] = useTransition();
+  const pages = [first, ...more];
   const activities = pages.flatMap((p) => p.activities);
   const cursor = pages.at(-1)!.nextCursor;
   if (activities.length === 0) return <p className="text-sm text-muted-foreground">No Activity yet.</p>;
@@ -57,7 +64,7 @@ export function ActivityList({ first, playerId }: { first: ActivityPage; playerI
           onClick={() =>
             startTransition(async () => {
               const next = await moreActivity(cursor, playerId);
-              setPages((p) => [...p, next]);
+              setMore((m) => [...m, next]);
             })
           }
         >
