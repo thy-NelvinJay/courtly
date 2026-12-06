@@ -4,12 +4,12 @@
 
 **Blocked by:** 17
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Counts all active Check-ins; names only those with `hidden = false`, plus the viewer's own
 - [x] Sticky button reuses the Check in / Check out action
 - [x] Core tests cover the hidden count and naming rules
-- [ ] Hand-check at phone width (no browser in the agent session): tapping a row opens the Court page; Check in / Check out from the bottom button flips it and the Here now list; the bottom bar stays just above the tabs; "← Courts" returns to the list
+- [x] Hand-check at phone width (no browser in the agent session): tapping a row opens the Court page; Check in / Check out from the bottom button flips it and the Here now list; the bottom bar stays just above the tabs; "← Courts" returns to the list
 
 ## Comments
 
@@ -20,3 +20,5 @@ UI: `/courts/[courtId]` shows the name, address, hoops and indoor/outdoor, "N he
 The bottom tabs now sit in a Suspense boundary: under Cache Components, `usePathname()` suspends on routes with dynamic params and failed the build. The fallback shows the tabs with none active.
 
 Verified: `next build` + `next start` with a demo session against the live project rendered the Court page with "1 here now", "Demo Player (you)" and Check out, the 10 row links, and the not-found page for an unknown ID (cleaned up afterwards).
+
+2026-12-06: hand-check passed (reported by the builder).
