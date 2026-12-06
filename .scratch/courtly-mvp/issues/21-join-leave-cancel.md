@@ -4,7 +4,7 @@
 
 **Blocked by:** 20
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Join: rejected if cancelled or started (`game-started`); one transaction `incrementRowColumn(spotsTaken, max: maxPlayers)` plus create Join; bound failure `game-full`; unique violation `already-joined`
 - [x] Leave: not allowed for the Host (`host-cannot-leave`); locked at start; transaction deletes Join plus `decrementRowColumn(spotsTaken, min: 1)`
@@ -12,7 +12,7 @@
 - [x] Inline Join on the Court row's next game; Join/Leave/Cancel on the Court page
 - [x] Bound-failure error code confirmed against the live project; fake updated to match
 - [x] Core tests cover full game, double Join, race (bound), started lock, Host rules
-- [ ] Hand-check at phone width (no browser in the agent session): Join from a Court row and from the Court page, Leave, Cancel (with its confirm) as the Host, "Game full" on a full Pickup Game, the "Cancelled" badge
+- [x] Hand-check at phone width (no browser in the agent session): Join from a Court row and from the Court page, Leave, Cancel (with its confirm) as the Host, "Game full" on a full Pickup Game, the "Cancelled" badge
 
 ## Comments
 
@@ -25,3 +25,5 @@ Live project, confirmed by probes and an end-to-end run: inside a transaction th
 UI: `GameActions` shows Join, Leave or Cancel (with a confirm) on the Court page, and Join, "Joined", "Hosting" or "Game full" on a Court row; nothing on started or cancelled Pickup Games, which carry a "Cancelled" badge on the Court page.
 
 2026-12-06, review fixes: two leaves sent at once (a double tap) now both return `{ ok: true }` and free one spot. The second one finds the Join already deleted: live Appwrite returns `404 row_not_found` either when staging or when committing, and leave treats that as done. Nine live rounds of three simultaneous leaves all returned `ok`, and `spotsTaken` stayed at 1. The open/started/cancelled check is now a single core helper used by Join, leave, cancel and the row's next Pickup Game.
+
+2026-12-06: hand-check passed on phone and PC; merged in PR #8. Resolved.
