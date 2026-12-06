@@ -801,7 +801,7 @@ describe("Achievements", () => {
   it("awards everything a Player's history has reached, whatever action triggers it", async () => {
     const { appwrite, core } = await setup();
     const { ids } = await hostGames(core, 1);
-    // 10 ended Check-ins from before Achievements existed.
+    // 10 ended Check-ins from before Achievements existed, written through the fake: core can only make history that it evaluates.
     for (let i = 0; i < 10; i++)
       await appwrite.deps.tablesDB.createRow({
         databaseId: "courtly",
@@ -846,7 +846,7 @@ describe("Achievements", () => {
     await core.joinGame(viewer, gameId, NOW);
     await core.leaveGame(viewer, gameId, NOW);
 
-    const catalogue = await core.playerAchievements(viewer.id);
+    const catalogue = await core.playerAchievements(viewer, viewer.id);
 
     expect(catalogue.map(({ name, earnedAt, progress }) => [name, earnedAt && "earned", progress])).toEqual([
       ["First Bucket", "earned", "1/1 Check-ins"],

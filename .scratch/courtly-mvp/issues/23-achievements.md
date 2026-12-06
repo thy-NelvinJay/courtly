@@ -23,3 +23,5 @@
 - Unearned Achievements show progress capped at the target ("10/10 Check-ins", not "12/10"). That cap only matters before the Player's next action awards it.
 - Toasts: `sonner` with shadcn's Sonner component, minus `next-themes`, because the app has no theme switching. They show top centre, clear of the bottom tab bar.
 - Existing feed tests now include the Achievement Activities their actions earn.
+
+2026-12-06, review: `playerAchievements` now takes the Viewer, like the other signed-in operations. The Profile tab still calls two core operations (`playerAchievements` and `playerActivity`). Merging them into the spec's `profile(viewer, playerId, now)` is left to ticket 13, which builds the profile. `ACHIEVEMENTS` stays unexported until ticket 25 needs it for the fake Players.

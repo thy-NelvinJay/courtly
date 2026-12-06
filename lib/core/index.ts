@@ -172,6 +172,7 @@ const ACHIEVEMENTS: (Achievement & { count: Count; target: number })[] = [
   { key: "run-it-back", name: "Run It Back", description: "Joined 10 Pickup Games", count: "joins", target: 10 },
   { key: "shot-caller", name: "Shot Caller", description: "Hosted your first Pickup Game", count: "hosted", target: 1 },
 ];
+const toAchievement = ({ key, name, description }: Achievement): Achievement => ({ key, name, description });
 
 /** The UTC start of a Court-local "YYYY-MM-DD" date and "HH:MM" time, or null if either is malformed or not a real date. */
 function localStart(date: string, time: string, timeZone: string): Date | null {
@@ -357,7 +358,7 @@ export function createCore(deps: Deps) {
         .listRows({ databaseId: DB, tableId, queries: [Query.equal(column, playerId), Query.limit(1)] })
         .then((r) => r.total);
     // Each probe finds a Court not seen yet, so this counts distinct Courts up to COURTS_TO_HOP.
-    async function courts() {
+    async function countCourts() {
       const seen: string[] = [];
       while (seen.length < COURTS_TO_HOP) {
         const { rows } = await tablesDB.listRows({
@@ -375,14 +376,14 @@ export function createCore(deps: Deps) {
       total("checkIns", "playerId"),
       total("joins", "playerId"),
       total("games", "hostId"),
-      courts(),
+      countCourts(),
     ]);
     return { checkIns, courts: distinctCourts, joins, hosted };
   }
 
   /**
    * Awards every Achievement the Player has newly reached and returns them. Runs after each Check-in,
-   * Join and Pickup Game created; as counts cover the full history, a failed run is caught up by the next.
+   * Join and Pickup Game created; as counts cover the full history, a failed attempt is caught up by the next.
    */
   async function awardAchievements(playerId: string): Promise<Achievement[]> {
     try {
@@ -391,11 +392,11 @@ export function createCore(deps: Deps) {
       if (!unearned.length) return [];
       const counts = await countsOf(playerId);
       const awarded: Achievement[] = [];
-      for (const { key, name, description, count, target } of unearned) {
-        if (counts[count] < target) continue;
+      for (const a of unearned) {
+        if (counts[a.count] < a.target) continue;
         try {
-          await tablesDB.createRow({ databaseId: DB, tableId: "achievements", rowId: ID.unique(), data: { playerId, achievementKey: key } });
-          awarded.push({ key, name, description });
+          await tablesDB.createRow({ databaseId: DB, tableId: "achievements", rowId: ID.unique(), data: { playerId, achievementKey: a.key } });
+          awarded.push(toAchievement(a));
         } catch (e) {
           if (errorCode(e) !== 409) throw e; // a simultaneous action awarded it
         }
@@ -452,7 +453,7 @@ export function createCore(deps: Deps) {
       if (i.kind === "achievement") {
         const a = ACHIEVEMENTS.find((a) => a.key === i.row.achievementKey);
         if (!player || !a) return [];
-        return [{ id: `${i.kind}:${i.row.$id}`, kind: i.kind, at: i.row.$createdAt, player, achievement: { key: a.key, name: a.name, description: a.description } }];
+        return [{ id: `${i.kind}:${i.row.$id}`, kind: i.kind, at: i.row.$createdAt, player, achievement: toAchievement(a) }];
       }
       const court = courts.find((c) => c.$id === courtOf(i));
       const game = i.gameId ? (games.get(i.gameId) ?? "gone") : null;
@@ -685,14 +686,12 @@ export function createCore(deps: Deps) {
     },
 
     /** The full Achievement catalogue for one Player, in catalogue order. */
-    async playerAchievements(playerId: string): Promise<AchievementProgress[]> {
+    async playerAchievements(viewer: Viewer, playerId: string): Promise<AchievementProgress[]> {
       const [earned, counts] = await Promise.all([earnedRows(playerId), countsOf(playerId)]);
-      return ACHIEVEMENTS.map(({ key, name, description, count, target }) => ({
-        key,
-        name,
-        description,
-        earnedAt: earned.find((r) => r.achievementKey === key)?.$createdAt ?? null,
-        progress: `${Math.min(counts[count], target)}/${target} ${COUNT_UNITS[count]}`,
+      return ACHIEVEMENTS.map((a) => ({
+        ...toAchievement(a),
+        earnedAt: earned.find((r) => r.achievementKey === a.key)?.$createdAt ?? null,
+        progress: `${Math.min(counts[a.count], a.target)}/${a.target} ${COUNT_UNITS[a.count]}`,
       }));
     },
 

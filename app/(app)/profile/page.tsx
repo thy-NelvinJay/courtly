@@ -25,7 +25,7 @@ export default function ProfilePage() {
 async function ProfileDetail() {
   const viewer = await requireViewer();
   const [achievements, activity] = await Promise.all([
-    courtly((c) => c.playerAchievements(viewer.id)),
+    courtly((c) => c.playerAchievements(viewer, viewer.id)),
     courtly((c) => c.playerActivity(viewer, viewer.id)),
   ]);
   return (
