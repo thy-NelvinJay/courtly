@@ -6,7 +6,7 @@ import config from "../../../appwrite.config.json";
 import type { Deps } from "../index.ts";
 
 type Row = Models.DefaultRow;
-type Operation = { action: string; tableId: string; rowId: string; data?: Record<string, unknown> };
+type Operation = { action: string; tableId: string; rowId: string; data?: Record<string, unknown> | unknown[] };
 type Query = { method: string; attribute?: string; values?: unknown[] };
 type Column = {
   key: string;
@@ -180,6 +180,9 @@ export function createFakeAppwrite() {
     },
     async createOperations({ transactionId, operations = [] }) {
       guard();
+      for (const op of operations as Operation[])
+        if (op.action === "delete" && op.data !== undefined && !Array.isArray(op.data)) // as live Appwrite does
+          throw err("Invalid `operations` param: Value must a valid array and Key 'data' must be an array", 400, "general_argument_invalid");
       staged(transactionId).push(...(operations as Operation[]));
       return transaction(transactionId);
     },
@@ -191,13 +194,22 @@ export function createFakeAppwrite() {
       // All or nothing: restore every table if any operation fails.
       const before = new Map([...tables].map(([id, rows]) => [id, new Map(rows)]));
       try {
-        for (const { action, tableId, rowId, data = {} } of operations) {
-          if (action !== "create") throw new Error(`fake-appwrite: unsupported transaction action "${action}"`);
-          create(tableId, rowId, data);
+        for (const { action, tableId, rowId, data = {} } of operations as (Operation & { data?: Record<string, unknown> })[]) {
+          if (action === "create") create(tableId, rowId, data);
+          else if (action === "increment") step(tableId, rowId, data, 1);
+          else if (action === "decrement") step(tableId, rowId, data, -1);
+          else if (action === "delete") {
+            if (!rowsOf(tableId).delete(rowId))
+              throw err("Row with the requested ID could not be found.", 404, "row_not_found");
+          }
+          else throw new Error(`fake-appwrite: unsupported transaction action "${action}"`);
         }
       } catch (e) {
         tables.clear();
         for (const [id, rows] of before) tables.set(id, rows);
+        // Live Appwrite reports a unique-index clash inside a transaction as a conflict.
+        if (e instanceof AppwriteException && e.code === 409)
+          throw err("The transaction has a conflict. Please resolve the conflict and try again.", 409, "transaction_conflict");
         throw e;
       }
       return transaction(transactionId);
@@ -207,6 +219,20 @@ export function createFakeAppwrite() {
   function create(tableId: string, rowId: string, data: Record<string, unknown>) {
     if (rowsOf(tableId).has(rowId)) throw err("Row with the requested ID already exists.", 409, "row_already_exists");
     return write(tableId, rowId, data);
+  }
+
+  /** A staged increment (`sign` 1) or decrement (-1); live Appwrite fails the commit like this past `max`. */
+  function step(tableId: string, rowId: string, data: Record<string, unknown>, sign: 1 | -1) {
+    const row = rowsOf(tableId).get(rowId);
+    if (!row) throw err("Row with the requested ID could not be found.", 404, "row_not_found");
+    const { column, value = 1, min, max } = data as { column: string; value?: number; min?: number; max?: number };
+    const next = (row[column] as number) + sign * value;
+    if (max !== undefined && next > max)
+      throw err(`Attribute value exceeds maximum limit: ${max}`, 400, "attribute_limit_exceeded");
+    // shortcut: the live error for passing `min` is assumed symmetrical with `max`, probe the live project if core ever relies on it.
+    if (min !== undefined && next < min)
+      throw err(`Attribute value exceeds minimum limit: ${min}`, 400, "attribute_limit_exceeded");
+    write(tableId, rowId, { [column]: next }, row);
   }
 
   function staged(transactionId: string) {

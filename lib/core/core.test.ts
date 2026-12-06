@@ -346,6 +346,9 @@ describe("Pickup Games", () => {
         spotsTaken: 1,
         skillLevel: "intermediate",
         state: "upcoming",
+        cancelled: false,
+        joined: false,
+        hosting: false,
         roster: [{ id: viewer.id, displayName: "Ana Cruz", isHost: true }],
       },
     ]);
@@ -435,8 +438,140 @@ describe("Pickup Games", () => {
         spotsTaken: 1,
         skillLevel: "beginner",
         state: "upcoming",
+        cancelled: false,
+        joined: false,
+        hosting: false,
       },
     });
+  });
+});
+
+describe("Joining Pickup Games", () => {
+  type Core = Awaited<ReturnType<typeof checkInSetup>>["core"];
+  const cy = { id: "player-3", name: "Cy" };
+  /** Ana, Ben and Cy as Players. */
+  async function setup() {
+    const { core } = await checkInSetup();
+    await core.ensurePlayer({ $id: cy.id, name: "Cy Lim", email: "cy@example.com" });
+    return core;
+  }
+  /** Ana hosts a Pickup Game at USLS Coliseum tomorrow evening; returns its ID. */
+  async function hostGame(core: Core, maxPlayers = 10) {
+    await core.createGame(viewer, { courtId: "usls-coliseum", date: "2026-12-07", time: "18:00", maxPlayers }, NOW);
+    return (await core.courtPage(viewer, "usls-coliseum", NOW))!.games[0].id;
+  }
+  const game = async (core: Core, as: typeof viewer, now = NOW) =>
+    (await core.courtPage(as, "usls-coliseum", now))!.games[0];
+  const names = (g: { roster: { displayName: string }[] }) => g.roster.map((p) => p.displayName);
+
+  it("takes a spot and puts the Player on the roster", async () => {
+    const core = await setup();
+    const gameId = await hostGame(core);
+
+    expect(await core.joinGame(ben, gameId, NOW)).toEqual({ ok: true });
+
+    expect(await game(core, ben)).toMatchObject({ spotsTaken: 2, joined: true, hosting: false });
+    expect(names(await game(core, ben))).toEqual(["Ana Cruz", "Ben Reyes"]);
+    expect(await game(core, viewer)).toMatchObject({ joined: true, hosting: true });
+  });
+  it("refuses a Join when the Pickup Game is full or the Player already joined", async () => {
+    const core = await setup();
+    const gameId = await hostGame(core, 2);
+    await core.joinGame(ben, gameId, NOW);
+
+    expect(await core.joinGame(cy, gameId, NOW)).toEqual({ error: "game-full" });
+    expect(await core.joinGame(ben, gameId, NOW)).toEqual({ error: "already-joined" });
+    expect(await core.joinGame(viewer, gameId, NOW)).toEqual({ error: "already-joined" }); // the Host's own Join
+
+    expect(await game(core, viewer)).toMatchObject({ spotsTaken: 2 });
+    expect(names(await game(core, viewer))).toEqual(["Ana Cruz", "Ben Reyes"]);
+  });
+  it("never overbooks when Players Join at the same moment", async () => {
+    const core = await setup();
+    const others = ["player-4", "player-5"].map((id) => ({ id, name: id }));
+    for (const p of others) await core.ensurePlayer({ $id: p.id, name: p.id, email: `${p.id}@example.com` });
+    const gameId = await hostGame(core, 3); // the Host plus 2 spots
+
+    const results = await Promise.all([ben, cy, ...others].map((p) => core.joinGame(p, gameId, NOW)));
+
+    expect(results.filter((r) => "ok" in r)).toHaveLength(2);
+    expect(results.filter((r) => "error" in r && r.error === "game-full")).toHaveLength(2);
+    expect(await game(core, viewer)).toMatchObject({ spotsTaken: 3 });
+    expect((await game(core, viewer)).roster).toHaveLength(3);
+  });
+  it("frees the spot when a Player leaves, but never lets the Host leave", async () => {
+    const core = await setup();
+    const gameId = await hostGame(core);
+    await core.joinGame(ben, gameId, NOW);
+
+    expect(await core.leaveGame(ben, gameId, NOW)).toEqual({ ok: true });
+    expect(await core.leaveGame(ben, gameId, NOW)).toEqual({ ok: true }); // already out
+    expect(await core.leaveGame(viewer, gameId, NOW)).toEqual({ error: "host-cannot-leave" });
+
+    expect(await game(core, ben)).toMatchObject({ spotsTaken: 1, joined: false });
+    expect(names(await game(core, ben))).toEqual(["Ana Cruz"]);
+  });
+
+  it("frees one spot when a double tap sends two leaves at once", async () => {
+    const core = await setup();
+    const gameId = await hostGame(core);
+    await core.joinGame(ben, gameId, NOW);
+
+    const results = await Promise.all([core.leaveGame(ben, gameId, NOW), core.leaveGame(ben, gameId, NOW)]);
+
+    expect(results).toEqual([{ ok: true }, { ok: true }]);
+    expect(await game(core, ben)).toMatchObject({ spotsTaken: 1, joined: false });
+  });
+  it("lets only the Host cancel, keeping the roster and refusing changes afterwards", async () => {
+    const core = await setup();
+    const gameId = await hostGame(core);
+    await core.joinGame(ben, gameId, NOW);
+
+    expect(await core.cancelGame(ben, gameId, NOW)).toEqual({ error: "not-host" });
+    expect(await core.cancelGame(viewer, gameId, NOW)).toEqual({ ok: true });
+
+    expect(await game(core, ben)).toMatchObject({ cancelled: true, spotsTaken: 2, joined: true });
+    expect(names(await game(core, ben))).toEqual(["Ana Cruz", "Ben Reyes"]);
+    expect(await core.joinGame(cy, gameId, NOW)).toEqual({ error: "game-cancelled" });
+    expect(await core.leaveGame(ben, gameId, NOW)).toEqual({ error: "game-cancelled" });
+    expect(await core.cancelGame(viewer, gameId, NOW)).toEqual({ error: "game-cancelled" });
+  });
+  it("locks Join, leave and cancel once the Pickup Game starts", async () => {
+    const core = await setup();
+    const gameId = await hostGame(core);
+    await core.joinGame(ben, gameId, NOW);
+    const start = new Date("2026-12-07T10:00:00.000Z");
+    const justBefore = new Date(start.getTime() - 1);
+
+    expect(await core.joinGame(cy, gameId, start)).toEqual({ error: "game-started" });
+    expect(await core.leaveGame(ben, gameId, start)).toEqual({ error: "game-started" });
+    expect(await core.cancelGame(viewer, gameId, start)).toEqual({ error: "game-started" });
+    expect(await core.joinGame(cy, gameId, justBefore)).toEqual({ ok: true });
+    expect(await game(core, viewer, start)).toMatchObject({ spotsTaken: 3, cancelled: false, state: "on-now" });
+  });
+
+  it("refuses a Pickup Game that doesn't exist", async () => {
+    const core = await setup();
+
+    expect(await core.joinGame(ben, "no-such-game", NOW)).toEqual({ error: "invalid-input" });
+    expect(await core.leaveGame(ben, "no-such-game", NOW)).toEqual({ error: "invalid-input" });
+    expect(await core.cancelGame(ben, "no-such-game", NOW)).toEqual({ error: "invalid-input" });
+  });
+  it("offers a Court row's Join on the next Pickup Game that hasn't started or been cancelled", async () => {
+    const core = await setup();
+    const at = (date: string, time: string) => ({ courtId: "usls-coliseum", date, time, maxPlayers: 10 });
+    await core.createGame(viewer, at("2026-12-06", "18:30"), NOW); // starts in 30 minutes
+    await core.createGame(viewer, at("2026-12-07", "18:00"), NOW); // to be cancelled
+    await core.createGame(viewer, at("2026-12-08", "18:00"), NOW);
+    const [, cancelled, later] = (await core.courtPage(viewer, "usls-coliseum", NOW))!.games.map((g) => g.id);
+    await core.cancelGame(viewer, cancelled, NOW);
+    await core.joinGame(ben, later, NOW);
+    const afterSoonStarts = new Date(NOW.getTime() + 45 * 60_000);
+    const nextGame = async (as: typeof viewer) =>
+      (await core.courtsOverview(as, undefined, afterSoonStarts)).courts.find((c) => c.id === "usls-coliseum")!.nextGame;
+
+    expect(await nextGame(ben)).toMatchObject({ id: later, joined: true, hosting: false, spotsTaken: 2 });
+    expect(await nextGame(viewer)).toMatchObject({ id: later, joined: true, hosting: true });
   });
 });
 
