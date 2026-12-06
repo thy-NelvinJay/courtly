@@ -575,6 +575,101 @@ describe("Joining Pickup Games", () => {
   });
 });
 
+describe("Activity feed", () => {
+  type Core = Awaited<ReturnType<typeof checkInSetup>>["core"];
+  /** Ana hosts a Pickup Game at USLS Coliseum on 7 December at `time`; returns its ID. */
+  async function hostGame(core: Core, time = "18:00") {
+    await core.createGame(viewer, { courtId: "usls-coliseum", date: "2026-12-07", time, maxPlayers: 10 }, NOW);
+    const { games } = (await core.courtPage(viewer, "usls-coliseum", NOW))!;
+    return games.find((g) => g.startsAt === new Date(`2026-12-07T${time}:00+08:00`).toISOString())!.id;
+  }
+  const checkInAtAlijis = (core: Core, as: typeof viewer) =>
+    core.checkIn(as, "alijis-covered-court", { lat: 10.63671, lng: 122.95036, accuracy: 15 }, NOW);
+  /** Each Activity as "<Player> <kind> <Court>". */
+  const lines = (page: { activities: { player: { displayName: string }; kind: string; court: { name: string } }[] }) =>
+    page.activities.map((a) => `${a.player.displayName} ${a.kind} ${a.court.name}`);
+
+  it("shows Check-ins, Pickup Games created and Joins, newest first", async () => {
+    const { core } = await checkInSetup();
+    await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
+    const gameId = await hostGame(core);
+    await core.joinGame(ben, gameId, NOW);
+    await checkInAtAlijis(core, ben);
+
+    const page = await core.feedPage(ben);
+
+    expect(lines(page)).toEqual([
+      "Ben Reyes check-in Alijis Covered Court",
+      "Ben Reyes joined USLS Coliseum",
+      "Ana Cruz created USLS Coliseum", // the Host's own Join is not a second Activity
+      "Ana Cruz check-in USLS Coliseum",
+    ]);
+    expect(page.activities[1].game).toEqual({ id: gameId, startsAt: "2026-12-07T10:00:00.000Z", cancelled: false });
+    expect(page.activities[0]).toMatchObject({ game: null, court: { id: "alijis-covered-court", timeZone: "Asia/Manila" } });
+    expect(page.nextCursor).toBeNull();
+  });
+  it("pages 20 Activities at a time, nothing repeated or skipped", async () => {
+    const { core } = await checkInSetup();
+    for (let i = 0; i < 11; i++) await (i % 2 ? checkInAtAlijis(core, viewer) : core.checkIn(viewer, "usls-coliseum", atUsls, NOW));
+    for (let i = 0; i < 9; i++) await hostGame(core, `1${i}:00`);
+    expect(await core.feedPage(ben)).toMatchObject({ activities: Array(20).fill(expect.anything()), nextCursor: null }); // no empty second page
+    await core.checkIn(ben, "usls-coliseum", atUsls, NOW); // the 21st, newest
+
+    const first = await core.feedPage(ben);
+    const second = await core.feedPage(ben, first.nextCursor!);
+
+    expect(first.activities).toHaveLength(20);
+    expect(first.activities[0]).toMatchObject({ kind: "check-in", player: { displayName: "Ben Reyes" } });
+    expect(second).toMatchObject({ nextCursor: null, activities: [{ kind: "check-in", player: { displayName: "Ana Cruz" } }] });
+    expect(new Set([...first.activities, ...second.activities].map((a) => a.id)).size).toBe(21);
+  });
+  it("shows a hidden Check-in only to the Player who made it, in the feed and on their profile", async () => {
+    const { appwrite, core } = await checkInSetup();
+    await hideCheckIns(appwrite, ben.id);
+    await checkInAtAlijis(core, ben);
+    await core.joinGame(ben, await hostGame(core), NOW);
+
+    expect(lines(await core.feedPage(viewer))).toEqual(["Ben Reyes joined USLS Coliseum", "Ana Cruz created USLS Coliseum"]);
+    expect(lines(await core.playerActivity(viewer, ben.id))).toEqual(["Ben Reyes joined USLS Coliseum"]);
+    expect(lines(await core.feedPage(ben))).toEqual([
+      "Ben Reyes joined USLS Coliseum",
+      "Ana Cruz created USLS Coliseum",
+      "Ben Reyes check-in Alijis Covered Court",
+    ]);
+    expect(lines(await core.playerActivity(ben, ben.id))).toEqual([
+      "Ben Reyes joined USLS Coliseum",
+      "Ben Reyes check-in Alijis Covered Court",
+    ]);
+  });
+  it("shows only that Player's Activity on their profile", async () => {
+    const { core } = await checkInSetup();
+    await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
+    await core.joinGame(ben, await hostGame(core), NOW);
+
+    expect(lines(await core.playerActivity(ben, viewer.id))).toEqual([
+      "Ana Cruz created USLS Coliseum",
+      "Ana Cruz check-in USLS Coliseum",
+    ]);
+  });
+  it("badges a cancelled Pickup Game's Activity, and drops a Join when the Player leaves", async () => {
+    const { core } = await checkInSetup();
+    const cancelled = await hostGame(core, "18:00");
+    const left = await hostGame(core, "20:00");
+    await core.joinGame(ben, cancelled, NOW);
+    await core.joinGame(ben, left, NOW);
+    await core.cancelGame(viewer, cancelled, NOW);
+    await core.leaveGame(ben, left, NOW);
+
+    const { activities } = await core.feedPage(ben);
+
+    expect(activities.map((a) => [a.kind, a.game?.id, a.game?.cancelled])).toEqual([
+      ["joined", cancelled, true],
+      ["created", left, false],
+      ["created", cancelled, true],
+    ]);
+  });
+});
+
 describe("Seeding", () => {
   it("is idempotent", async () => {
     const { core } = setup();

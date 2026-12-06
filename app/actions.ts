@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import type { Reading } from "@/lib/core";
+import type { ActivityPage, Reading } from "@/lib/core";
 import { clearSessionCookie, courtly, requireViewer, sessionSecret, setSessionCookie } from "@/lib/courtly";
 
 /**
@@ -92,4 +92,12 @@ export async function leaveGame(gameId: string) {
 
 export async function cancelGame(gameId: string) {
   return changeGame(gameId, "cancelGame");
+}
+
+/** The next page of the feed, or of one Player's Activity when `playerId` is given. */
+export async function moreActivity(cursor: string, playerId?: string): Promise<ActivityPage> {
+  const viewer = await requireViewer();
+  if (typeof cursor !== "string" || Number.isNaN(Date.parse(cursor)) || (playerId !== undefined && typeof playerId !== "string"))
+    return { activities: [], nextCursor: null };
+  return courtly((c) => (playerId ? c.playerActivity(viewer, playerId, cursor) : c.feedPage(viewer, cursor)));
 }

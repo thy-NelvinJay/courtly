@@ -7,7 +7,7 @@ import { courtly, requireViewer } from "@/lib/courtly";
 import { CheckIn } from "../check-in";
 import { courtFacts } from "../court-facts";
 import { GameActions } from "../game-actions";
-import { formatGameStart } from "../game-time";
+import { formatCourtTime } from "../game-time";
 import { CreateGameForm } from "./create-game-form";
 
 export default function CourtPage({ params }: { params: Promise<{ courtId: string }> }) {
@@ -61,7 +61,7 @@ async function CourtDetail({ courtId }: { courtId: string }) {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-medium">
-                    {formatGameStart(g.startsAt, court.timeZone)}
+                    {formatCourtTime(g.startsAt, court.timeZone)}
                     {g.cancelled ? (
                       <span className="ml-2 text-sm text-destructive">Cancelled</span>
                     ) : (

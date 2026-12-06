@@ -1,18 +1,20 @@
 import { Suspense } from "react";
-import { requireViewer } from "@/lib/courtly";
+import { courtly, requireViewer } from "@/lib/courtly";
+import { ActivityList } from "../activity-list";
 
 export default function FeedPage() {
   return (
     <>
       <h1 className="mb-4 text-2xl font-semibold">Feed</h1>
-      <Suspense>
-        <Placeholder />
+      <Suspense fallback={<p className="text-muted-foreground">Loading Activity…</p>}>
+        <Feed />
       </Suspense>
     </>
   );
 }
 
-async function Placeholder() {
-  await requireViewer();
-  return <p className="text-muted-foreground">The Activity feed is coming soon.</p>;
+async function Feed() {
+  const viewer = await requireViewer();
+  const first = await courtly((c) => c.feedPage(viewer));
+  return <ActivityList first={first} />;
 }

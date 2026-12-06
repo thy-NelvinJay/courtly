@@ -1,7 +1,8 @@
 import { Suspense } from "react";
-import { requireViewer } from "@/lib/courtly";
+import { courtly, requireViewer } from "@/lib/courtly";
 import { signOut } from "@/app/actions";
 import { SubmitButton } from "@/app/submit-button";
+import { ActivityList } from "../activity-list";
 
 export default function ProfilePage() {
   return (
@@ -21,5 +22,12 @@ export default function ProfilePage() {
 
 async function Placeholder() {
   const viewer = await requireViewer();
-  return <p className="text-muted-foreground">Signed in as {viewer.name}. Profiles are coming soon.</p>;
+  const activity = await courtly((c) => c.playerActivity(viewer, viewer.id));
+  return (
+    <>
+      <p className="text-muted-foreground">Signed in as {viewer.name}. Profiles are coming soon.</p>
+      <h2 className="mt-6 mb-1 font-semibold">Recent Activity</h2>
+      <ActivityList first={activity} playerId={viewer.id} />
+    </>
+  );
 }

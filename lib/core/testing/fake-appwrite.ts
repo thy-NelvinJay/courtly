@@ -68,6 +68,7 @@ export function createFakeAppwrite() {
   const tables = new Map<string, Map<string, Row>>();
   const users = new Map<string, Models.User<Models.Preferences>>();
   const sessions = new Map<string, string>(); // secret -> userId
+  let lastWrite = 0;
   const tokens = new Map<string, string>(); // sign-in token secret -> userId
   const outbox: { email: string; link: string }[] = [];
   const transactions = new Map<string, Operation[]>(); // staged operations by transaction ID
@@ -93,7 +94,9 @@ export function createFakeAppwrite() {
     for (const key of Object.keys(data))
       if (!key.startsWith("$") && !columns.some((c) => c.key === key))
         throw err(`Invalid row structure: Unknown attribute: "${key}"`, 400, "row_invalid_structure");
-    const at = appwriteDate(new Date());
+    // Live `$createdAt` has millisecond precision; a strictly later stamp per write keeps feed order deterministic.
+    lastWrite = Math.max(Date.now(), lastWrite + 1);
+    const at = appwriteDate(new Date(lastWrite));
     const row: Row = {
       ...(existing ?? Object.fromEntries(columns.map((c) => [c.key, c.default ?? null]))),
       ...data,

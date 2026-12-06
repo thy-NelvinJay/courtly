@@ -9,5 +9,5 @@ const startFormat = (timeZone: string) =>
     timeZoneName: "short",
   });
 
-/** A Pickup Game's start in its Court's time zone, labelled: "Mon, Dec 7, 6:00 PM GMT+8". */
-export const formatGameStart = (startsAt: string, timeZone: string) => startFormat(timeZone).format(new Date(startsAt));
+/** A time in a Court's time zone, labelled: "Mon, Dec 7, 6:00 PM GMT+8". */
+export const formatCourtTime = (startsAt: string, timeZone: string) => startFormat(timeZone).format(new Date(startsAt));
