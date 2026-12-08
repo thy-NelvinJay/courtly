@@ -18,7 +18,9 @@ function ActivityItem({ activity: a }: { activity: Activity }) {
       {a.kind === "achievement" ? (
         <div className="min-w-0 text-sm">
           <p>
-            <span className="font-medium">{a.player.displayName}</span> earned{" "}
+            <Link href={`/players/${a.player.id}`} className="font-medium underline-offset-2 hover:underline">
+              {a.player.displayName}
+            </Link> earned{" "}
             <span className="font-medium">{a.achievement.name}</span>
           </p>
           <p className="text-muted-foreground">{a.achievement.description}</p>
@@ -29,7 +31,9 @@ function ActivityItem({ activity: a }: { activity: Activity }) {
       ) : (
         <div className="min-w-0 text-sm">
           <p>
-            <span className="font-medium">{a.player.displayName}</span> {VERB[a.kind]}{" "}
+            <Link href={`/players/${a.player.id}`} className="font-medium underline-offset-2 hover:underline">
+              {a.player.displayName}
+            </Link> {VERB[a.kind]}{" "}
             <Link href={`/courts/${a.court.id}`} className="font-medium underline-offset-2 hover:underline">
               {a.court.name}
             </Link>

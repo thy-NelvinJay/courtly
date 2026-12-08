@@ -44,7 +44,9 @@ async function CourtDetail({ courtId }: { courtId: string }) {
           {court.named.map((p) => (
             <li key={p.id} className="flex items-center gap-2">
               <Avatar player={p} />
-              {p.displayName}
+              <Link href={`/players/${p.id}`} className="underline-offset-2 hover:underline">
+                {p.displayName}
+              </Link>
               {p.id === viewer.id && <span className="text-sm text-muted-foreground">(you)</span>}
             </li>
           ))}
@@ -79,7 +81,9 @@ async function CourtDetail({ courtId }: { courtId: string }) {
                 {g.roster.map((p) => (
                   <li key={p.id} className="flex items-center gap-1.5">
                     <Avatar player={p} />
-                    {p.displayName}
+                    <Link href={`/players/${p.id}`} className="underline-offset-2 hover:underline">
+                      {p.displayName}
+                    </Link>
                     {p.isHost && <span className="text-muted-foreground">(Host)</span>}
                   </li>
                 ))}

@@ -50,6 +50,16 @@ export type Viewer = { id: string; name: string };
 
 export type Player = { id: string; displayName: string };
 
+/** What a Player says about themselves; position and skill are null until they set them. */
+export type Profile = Player & {
+  position: Position | null;
+  skill: SkillLevel | null;
+  homeCourt: Pick<Court, "id" | "name"> | null;
+};
+
+/** A profile edit form's input; an empty or missing position, skill or home Court clears it. */
+export type ProfileInput = { displayName: string; position?: string; skill?: string; homeCourtId?: string };
+
 /** An Appwrite session secret and when it expires, for the session cookie. */
 export type Session = { secret: string; expire: string };
 
@@ -152,6 +162,8 @@ const MAX_PLAYERS = 20;
 const PAGE_SIZE = 20;
 const SKILL_LEVELS = ["beginner", "intermediate", "advanced"] as const;
 export type SkillLevel = (typeof SKILL_LEVELS)[number];
+const POSITIONS = ["guard", "forward", "center"] as const;
+export type Position = (typeof POSITIONS)[number];
 
 /** What an Achievement counts, across the Player's full history. */
 type Count = "checkIns" | "courts" | "joins" | "hosted";
@@ -201,9 +213,12 @@ function metresBetween(a: Location, b: Location) {
   return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 }
 
+/** The `displayName` column size. */
+const DISPLAY_NAME_MAX = 64;
+
 /** The name on a Player's account: Google name, else the email's local part; capped at the `displayName` column size. */
 const accountName = (user: { name: string; email: string }) =>
-  (user.name.trim() || user.email.split("@")[0]).slice(0, 64);
+  (user.name.trim() || user.email.split("@")[0]).slice(0, DISPLAY_NAME_MAX);
 
 const errorCode = (e: unknown) => (e as { code?: number } | undefined)?.code;
 
@@ -473,6 +488,16 @@ export function createCore(deps: Deps) {
     return { activities, nextCursor: merged.length > PAGE_SIZE ? items[PAGE_SIZE - 1].row.$createdAt : null };
   }
 
+  /** The full Achievement catalogue for one Player, in catalogue order. */
+  async function achievementsOf(playerId: string): Promise<AchievementProgress[]> {
+    const [earned, counts] = await Promise.all([earnedRows(playerId), countsOf(playerId)]);
+    return ACHIEVEMENTS.map((a) => ({
+      ...toAchievement(a),
+      earnedAt: earned.find((r) => r.achievementKey === a.key)?.$createdAt ?? null,
+      progress: `${Math.min(counts[a.count], a.target)}/${a.target} ${COUNT_UNITS[a.count]}`,
+    }));
+  }
+
   /** Looks up who's here now at a Court, as `viewer` sees it; `onlyAt` limits the read to one Court. */
   async function whoIsHere(viewer: Viewer, now: Date, onlyAt?: string): Promise<(courtId: string) => HereNow> {
     // shortcut: only the first 100 Check-ins here now count; page through them if that's ever exceeded.
@@ -685,14 +710,52 @@ export function createCore(deps: Deps) {
       return activityPage(viewer, cursor, playerId);
     },
 
-    /** The full Achievement catalogue for one Player, in catalogue order. */
-    async playerAchievements(viewer: Viewer, playerId: string): Promise<AchievementProgress[]> {
-      const [earned, counts] = await Promise.all([earnedRows(playerId), countsOf(playerId)]);
-      return ACHIEVEMENTS.map((a) => ({
-        ...toAchievement(a),
-        earnedAt: earned.find((r) => r.achievementKey === a.key)?.$createdAt ?? null,
-        progress: `${Math.min(counts[a.count], a.target)}/${a.target} ${COUNT_UNITS[a.count]}`,
-      }));
+    /** Any Player's profile with their Achievement catalogue and first page of Activity, as `viewer` sees it; null for an unknown Player. */
+    async profile(
+      viewer: Viewer,
+      playerId: string,
+    ): Promise<(Profile & { achievements: AchievementProgress[]; activity: ActivityPage }) | null> {
+      const [row, achievements, activity] = await Promise.all([
+        getRowOrNull("players", playerId),
+        achievementsOf(playerId),
+        activityPage(viewer, undefined, playerId),
+      ]);
+      if (!row) return null;
+      const court = row.homeCourtId ? await findCourt(row.homeCourtId) : null;
+      return {
+        id: row.$id,
+        displayName: row.displayName,
+        position: row.position ?? null,
+        skill: row.skill ?? null,
+        homeCourt: court && { id: court.id, name: court.name },
+        achievements,
+        activity,
+      };
+    },
+
+    /** Saves the Player's own profile edits. */
+    async updateProfile(viewer: Viewer, input: ProfileInput): Promise<{ ok: true } | { error: "invalid-input" }> {
+      const displayName = input.displayName.trim();
+      const position = input.position || null;
+      const skill = input.skill || null;
+      const homeCourtId = input.homeCourtId || null;
+      if (!displayName || displayName.length > DISPLAY_NAME_MAX) return { error: "invalid-input" };
+      if (position && !(POSITIONS as readonly string[]).includes(position)) return { error: "invalid-input" };
+      if (skill && !(SKILL_LEVELS as readonly string[]).includes(skill)) return { error: "invalid-input" };
+      if (homeCourtId && !(await findCourt(homeCourtId))) return { error: "invalid-input" };
+      await tablesDB.updateRow({
+        databaseId: DB,
+        tableId: "players",
+        rowId: viewer.id,
+        data: { displayName, position, skill, homeCourtId },
+      });
+      return { ok: true };
+    },
+
+    /** Every Court a Player may pick as their home Court, by name. */
+    async homeCourtChoices(): Promise<Pick<Court, "id" | "name">[]> {
+      const { rows } = await tablesDB.listRows({ databaseId: DB, tableId: "courts", queries: [Query.orderAsc("name"), Query.limit(100)] });
+      return rows.map((r) => ({ id: r.$id, name: r.name }));
     },
 
     /** One Court and who's here now; null for an unknown Court. */

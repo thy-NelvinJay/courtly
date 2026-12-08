@@ -75,6 +75,17 @@ export async function createGame(_previous: CreateGameState, form: FormData): Pr
   return result;
 }
 
+export type ProfileState = { ok: true } | { error: "invalid-input" } | null;
+
+export async function updateProfile(_previous: ProfileState, form: FormData): Promise<ProfileState> {
+  const viewer = await requireViewer();
+  const text = (key: string) => String(form.get(key) ?? "");
+  const input = { displayName: text("displayName"), position: text("position"), skill: text("skill"), homeCourtId: text("homeCourtId") };
+  const result = await courtly((c) => c.updateProfile(viewer, input));
+  if ("ok" in result) refresh();
+  return result;
+}
+
 async function changeGame(gameId: string, change: "joinGame" | "leaveGame" | "cancelGame") {
   const viewer = await requireViewer();
   const result = await courtly((c) => c[change](viewer, String(gameId), new Date()));

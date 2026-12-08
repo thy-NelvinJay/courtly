@@ -99,7 +99,7 @@ export function createFakeAppwrite() {
     const at = appwriteDate(new Date(lastWrite));
     const row: Row = {
       ...(existing ?? Object.fromEntries(columns.map((c) => [c.key, c.default ?? null]))),
-      ...data,
+      ...JSON.parse(JSON.stringify(data)), // as sent over HTTP: `undefined` values are dropped, not written
       $id: rowId,
       $sequence: existing?.$sequence ?? String(++sequence),
       $tableId: tableId,

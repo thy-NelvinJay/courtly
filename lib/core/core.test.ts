@@ -846,7 +846,7 @@ describe("Achievements", () => {
     await core.joinGame(viewer, gameId, NOW);
     await core.leaveGame(viewer, gameId, NOW);
 
-    const catalogue = await core.playerAchievements(viewer, viewer.id);
+    const { achievements: catalogue, activity } = (await core.profile(viewer, viewer.id))!;
 
     expect(catalogue.map(({ name, earnedAt, progress }) => [name, earnedAt && "earned", progress])).toEqual([
       ["First Bucket", "earned", "1/1 Check-ins"],
@@ -856,7 +856,7 @@ describe("Achievements", () => {
       ["Run It Back", null, "0/10 Joins"],
       ["Shot Caller", null, "0/1 Pickup Games hosted"],
     ]);
-    const firstBucket = (await core.playerActivity(viewer, viewer.id)).activities.find((a) => a.kind === "achievement" && a.achievement.key === "first-bucket");
+    const firstBucket = activity.activities.find((a) => a.kind === "achievement" && a.achievement.key === "first-bucket");
     expect(catalogue[0]).toEqual({
       key: "first-bucket",
       name: "First Bucket",
@@ -864,6 +864,87 @@ describe("Achievements", () => {
       earnedAt: firstBucket?.at,
       progress: "1/1 Check-ins",
     });
+  });
+});
+
+describe("Profiles", () => {
+  it("shows a Player's profile, with no position, skill or home Court until they set them", async () => {
+    const { core } = await checkInSetup();
+
+    expect(await core.profile(viewer, ben.id)).toMatchObject({
+      id: ben.id,
+      displayName: "Ben Reyes",
+      position: null,
+      skill: null,
+      homeCourt: null,
+    });
+  });
+
+  it("has no profile for an unknown Player", async () => {
+    const { core } = await checkInSetup();
+
+    expect(await core.profile(viewer, "nobody")).toBeNull();
+  });
+
+  it("saves the Player's edits, trimming the display name", async () => {
+    const { core } = await checkInSetup();
+
+    const result = await core.updateProfile(viewer, {
+      displayName: "  Ana the Guard  ",
+      position: "guard",
+      skill: "advanced",
+      homeCourtId: "usls-coliseum",
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(await core.profile(ben, viewer.id)).toMatchObject({
+      id: viewer.id,
+      displayName: "Ana the Guard",
+      position: "guard",
+      skill: "advanced",
+      homeCourt: { id: "usls-coliseum", name: "USLS Coliseum" },
+    });
+  });
+
+  it("refuses a blank or overlong display name, an unknown position or skill, and an unknown home Court", async () => {
+    const { core } = await checkInSetup();
+    const valid = { displayName: "Ana", position: "guard", skill: "beginner", homeCourtId: "usls-coliseum" };
+
+    for (const edit of [
+      { displayName: "   " },
+      { displayName: "a".repeat(65) },
+      { position: "point-guard" },
+      { skill: "pro" },
+      { homeCourtId: "nowhere-court" },
+    ]) {
+      expect(await core.updateProfile(viewer, { ...valid, ...edit })).toEqual({ error: "invalid-input" });
+    }
+    expect(await core.profile(viewer, viewer.id)).toMatchObject({ displayName: "Ana Cruz", position: null, skill: null, homeCourt: null });
+  });
+
+  it("accepts a 64-character display name", async () => {
+    const { core } = await checkInSetup();
+
+    expect(await core.updateProfile(viewer, { displayName: "a".repeat(64) })).toEqual({ ok: true });
+    expect((await core.profile(viewer, viewer.id))?.displayName).toBe("a".repeat(64));
+  });
+
+  it("clears position, skill and home Court left empty", async () => {
+    const { core } = await checkInSetup();
+    await core.updateProfile(viewer, { displayName: "Ana", position: "center", skill: "intermediate", homeCourtId: "usls-coliseum" });
+
+    await core.updateProfile(viewer, { displayName: "Ana" });
+
+    expect(await core.profile(viewer, viewer.id)).toMatchObject({ position: null, skill: null, homeCourt: null });
+  });
+
+  it("offers every seeded Court, by name, as a home Court", async () => {
+    const { core } = await checkInSetup();
+
+    expect(await core.homeCourtChoices()).toEqual([
+      { id: "alijis-covered-court", name: "Alijis Covered Court" },
+      { id: "usls-coliseum", name: "USLS Coliseum" },
+    ]);
   });
 });
 
