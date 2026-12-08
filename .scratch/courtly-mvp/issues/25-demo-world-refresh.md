@@ -4,7 +4,7 @@
 
 **Blocked by:** 15, 23
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Hand-written TS world template (about 100 rows max, fixed IDs) per spec "Demo and seed"
 - [x] Staleness from Demo Player prefs `lastRefreshAt`; checked in "Try demo" and the real sign-in callback
@@ -12,7 +12,7 @@
 - [x] Fake Players' Achievements computed with the catalogue code
 - [x] Errors logged; sign-in continues
 - [x] Core tests cover stale vs fresh, output timestamps, real-Player data untouched, failure path
-- [ ] Hand-check on the live project (no live calls in the agent session): run `npm run seed` first (it now writes the seeded Players), then Try demo; the Courts list shows Players here now, the feed shows seeded Activity from the last few days, a Court page shows a Pickup Game on now and upcoming ones at Court-local clock times; the Demo Player's prefs show `lastRefreshAt` in the Console; a second Try demo within the hour leaves the feed's times as they were; nothing about refresh failures in the Vercel logs
+- [x] Hand-check on the live project (no live calls in the agent session): run `npm run seed` first (it now writes the seeded Players), then Try demo; the Courts list shows Players here now, the feed shows seeded Activity from the last few days, a Court page shows a Pickup Game on now and upcoming ones at Court-local clock times; the Demo Player's prefs show `lastRefreshAt` in the Console; a second Try demo within the hour leaves the feed's times as they were; nothing about refresh failures in the Vercel logs
 
 ## Comments
 
@@ -24,3 +24,5 @@
 - `seed` writes the seeded Players' profiles (upsert, never touched by the refresh).
 - The in-memory fake gains `createRows`, `deleteRows` (all matches without a limit, like live), `users.updatePrefs` and a `logs()` record.
 - Not verified live: that `deleteRows` returns the number of rows deleted as `total` (the 100-per-request loop stops when it's under 100), and that `createRows` accepts `$createdAt` with the API key (the research ticket says it does). Ticket 26 restores the Demo Player's own rows, which a refresh leaves alone except for their Joins on seeded games.
+
+2026-12-08: hand-check passed. Resolved.
