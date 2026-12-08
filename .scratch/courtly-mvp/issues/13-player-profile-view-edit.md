@@ -4,13 +4,13 @@
 
 **Blocked by:** 12
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Profile tab shows the viewer's own profile with an edit form
 - [x] Position and skill limited to the spec's enums; home Court picked from seeded Courts; display name required, trimmed, length-bounded (hand-written validation)
 - [x] Other Players' profiles reachable by ID and read-only
 - [x] Core tests cover update validation and profile read
-- [ ] Hand-check at phone width (no browser in the agent session): edit and save the profile on the Profile tab (the summary updates, clearing a select clears it on the live project); open another Player from the feed, a Court's here-now list and a roster; opening your own ID lands on the Profile tab
+- [x] Hand-check at phone width (no browser in the agent session): edit and save the profile on the Profile tab (the summary updates, clearing a select clears it on the live project); open another Player from the feed, a Court's here-now list and a roster; opening your own ID lands on the Profile tab
 
 ## Comments
 
@@ -20,3 +20,5 @@
 - Other Players' profiles are at `/players/[playerId]`, so the Profile tab isn't highlighted for someone else; your own ID redirects to `/profile`. Player names in Activity, here-now and rosters link there.
 - The in-memory fake now drops `undefined` values the way the SDK's JSON body does, so a clear written as `undefined` (a no-op on live Appwrite) fails the tests.
 - No `now` argument: nothing on the profile depends on the clock yet.
+
+2026-12-08: hand-check passed. Resolved.
