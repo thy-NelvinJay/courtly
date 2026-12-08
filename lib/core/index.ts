@@ -104,7 +104,9 @@ export type SeededPlayer = { id: string; displayName: string; position?: Positio
  * The demo world, rewritten relative to now by each refresh, with fixed row IDs. A Check-in started
  * `minutesAgo` and runs its 2h. A Pickup Game starts `day` Court-local days from today at `time`
  * ("HH:MM"), or "on-now" (30 to 60 minutes ago); it was created `createdHoursBefore` hours before
- * its start or now, whichever is earlier, and `joinedBy` join in order after the Host.
+ * its start or now, whichever is earlier, and `joinedBy` join in order after the Host. `demo` is the
+ * Demo Player's starting history, restored on every "Try demo": Check-ins as above, and Joins on
+ * past seeded Pickup Games by ID.
  */
 export type WorldTemplate = {
   players: SeededPlayer[];
@@ -120,6 +122,7 @@ export type WorldTemplate = {
     cancelled?: boolean;
     joinedBy: string[];
   }[];
+  demo: { checkIns: { id: string; courtId: string; minutesAgo: number }[]; joins: string[] };
 };
 
 /** One page of Activity, newest first; pass `nextCursor` back for the next page (null on the last). */
@@ -186,6 +189,8 @@ const PHOTO_MAX_BYTES = 1_000_000;
 const JPEG_SIGNATURE = [0xff, 0xd8, 0xff];
 export const DEMO_PLAYER_ID = "demo-player";
 const DEMO_NAME = "Demo Player";
+/** The Demo Player's profile as seeded and as every "Try demo" restores it. */
+const DEMO_PROFILE = { displayName: DEMO_NAME, photoFileId: null, position: null, skill: null, homeCourtId: null, hideCheckIns: false };
 /** The Demo Player's fake location: a seeded Court they have not visited (ticket 11). */
 const DEMO_COURT_ID = "estefania-covered-court";
 
@@ -248,20 +253,49 @@ function localStart(date: string, time: string, timeZone: string): Date | null {
 const localDate = (at: Date, timeZone: string) =>
   Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
 
+/** Something a Player did that an Achievement counts, at epoch milliseconds `at`. */
+type Action = { playerId: string; at: number; count: Count; courtId?: string };
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/** A template Check-in's row as of `nowMs`: started `minutesAgo`, running its 2h. */
+function checkInRow({ id, playerId, courtId, minutesAgo }: { id: string; playerId: string; courtId: string; minutesAgo: number }, nowMs: number) {
+  const at = nowMs - minutesAgo * 60_000;
+  return { $id: id, $createdAt: iso(at), playerId, courtId, endsAt: iso(at + CHECK_IN_HOURS * HOUR_MS), hidden: false };
+}
+
+const checkInAction = (row: ReturnType<typeof checkInRow>): Action =>
+  ({ playerId: row.playerId, at: Date.parse(row.$createdAt), count: "checkIns", courtId: row.courtId });
+
+/**
+ * A Player's Achievement rows from their actions: each earned at the action that first reaches its
+ * target, a millisecond after it as when earned live, so the feed shows it above the action.
+ */
+function achievementRows(playerId: string, actions: Action[]) {
+  const counts: Record<Count, number> = { checkIns: 0, courts: 0, joins: 0, hosted: 0 };
+  const courts = new Set<string>();
+  const earned = new Set<string>();
+  return actions
+    .filter((a) => a.playerId === playerId)
+    .sort((a, b) => a.at - b.at)
+    .flatMap((a) => {
+      counts[a.count]++;
+      if (a.courtId) counts.courts = courts.add(a.courtId).size;
+      return ACHIEVEMENTS.filter((x) => !earned.has(x.key) && counts[x.count] >= x.target).map((x) => {
+        earned.add(x.key);
+        return { $id: `${playerId}-${x.key}`, $createdAt: iso(a.at + 1), playerId, achievementKey: x.key };
+      });
+    });
+}
+
 /**
  * The world template's rows as of `now`, its seeded Players' Achievements included; `timeZones` maps
  * each Pickup Game's Court to its IANA time zone.
  */
 function worldRows(now: Date, timeZones: Map<string, string>) {
-  const iso = (ms: number) => new Date(ms).toISOString();
   const nowMs = now.getTime();
-  const actions: { playerId: string; at: number; count: Count; courtId?: string }[] = [];
-
-  const checkIns = WORLD.checkIns.map(({ id, playerId, courtId, minutesAgo }) => {
-    const at = nowMs - minutesAgo * 60_000;
-    actions.push({ playerId, at, count: "checkIns", courtId });
-    return { $id: id, $createdAt: iso(at), playerId, courtId, endsAt: iso(at + CHECK_IN_HOURS * HOUR_MS), hidden: false };
-  });
+  const checkIns = WORLD.checkIns.map((c) => checkInRow(c, nowMs));
+  const actions: Action[] = checkIns.map(checkInAction);
 
   const games: object[] = [];
   const joins: object[] = [];
@@ -297,26 +331,23 @@ function worldRows(now: Date, timeZones: Map<string, string>) {
     });
   }
 
-  // Each seeded Player earns an Achievement at the action that first reaches its target, as live.
-  const achievements = WORLD.players.flatMap(({ id: playerId }) => {
-    const counts: Record<Count, number> = { checkIns: 0, courts: 0, joins: 0, hosted: 0 };
-    const courts = new Set<string>();
-    const earned = new Set<string>();
-    return actions
-      .filter((a) => a.playerId === playerId)
-      .sort((a, b) => a.at - b.at)
-      .flatMap((a) => {
-        counts[a.count]++;
-        if (a.courtId) counts.courts = courts.add(a.courtId).size;
-        return ACHIEVEMENTS.filter((x) => !earned.has(x.key) && counts[x.count] >= x.target).map((x) => {
-          earned.add(x.key);
-          // A millisecond after the action, as when earned live, so the feed shows it above the action.
-          return { $id: `${playerId}-${x.key}`, $createdAt: iso(a.at + 1), playerId, achievementKey: x.key };
-        });
-      });
-  });
-
+  const achievements = WORLD.players.flatMap(({ id }) => achievementRows(id, actions));
   return { checkIns, games, joins, achievements };
+}
+
+/** The Demo Player's starting rows as of `now`; `games` are the past seeded Pickup Games they joined. */
+function demoRows(now: Date, games: Models.DefaultRow[]) {
+  const nowMs = now.getTime();
+  const checkIns = WORLD.demo.checkIns.map((c) => checkInRow({ ...c, playerId: DEMO_PLAYER_ID }, nowMs));
+  const joins = games.map((g) => {
+    const at = Math.round((Date.parse(g.$createdAt) + Math.min(Date.parse(g.startsAt), nowMs)) / 2); // halfway from creation to start
+    return { $id: `${g.$id}-demo`, $createdAt: iso(at), gameId: g.$id, playerId: DEMO_PLAYER_ID, isHost: false };
+  });
+  const actions: Action[] = [
+    ...checkIns.map(checkInAction),
+    ...joins.map((j): Action => ({ playerId: DEMO_PLAYER_ID, at: Date.parse(j.$createdAt), count: "joins" })),
+  ];
+  return { checkIns, joins, achievements: achievementRows(DEMO_PLAYER_ID, actions) };
 }
 
 /** False for NaN and out-of-range coordinates. */
@@ -459,6 +490,64 @@ export function createCore(deps: Deps) {
       await users.updatePrefs({ userId: DEMO_PLAYER_ID, prefs: { ...prefs, lastRefreshAt: now.toISOString() } });
     } catch (e) {
       deps.log("Demo world refresh failed", e);
+    }
+  }
+
+  /** Moves `spotsTaken` by one on each of these Pickup Games that still exists, in one transaction. */
+  async function stepSpots(gameIds: string[], action: "increment" | "decrement") {
+    const games = await rowsByIds("games", gameIds);
+    if (!games.length) return;
+    const { $id: transactionId } = await tablesDB.createTransaction();
+    await tablesDB.createOperations({
+      transactionId,
+      operations: games.map((g) => ({
+        action,
+        databaseId: DB,
+        tableId: "games",
+        rowId: g.$id,
+        data: { column: "spotsTaken", value: 1, ...(action === "increment" ? { max: g.maxPlayers } : { min: 1 }) },
+      })),
+    });
+    await tablesDB.updateTransaction({ transactionId, commit: true });
+  }
+
+  /** Deletes a profile photo file; one already gone is fine, and a failure only leaves a stray file. */
+  async function deletePhoto(fileId: string) {
+    await storage.deleteFile({ bucketId: PHOTOS, fileId }).catch((e) => {
+      if (errorCode(e) !== 404) deps.log(`Could not delete photo ${fileId}`, e);
+    });
+  }
+
+  /** Puts the Demo Player back in its starting state (the template's `demo`). Failures are logged, never raised. */
+  async function resetDemoPlayer(now: Date) {
+    const me = DEMO_PLAYER_ID;
+    try {
+      // Pickup Games they hosted go, with every Join on them.
+      for (;;) {
+        const { rows } = await tablesDB.listRows({ databaseId: DB, tableId: "games", queries: [Query.equal("hostId", me), Query.limit(100)] });
+        if (!rows.length) break;
+        const ids = rows.map((g) => g.$id);
+        await deleteAll("joins", Query.equal("gameId", ids));
+        await deleteAll("games", Query.equal("$id", ids));
+      }
+      // Their Joins on other Pickup Games go too, giving the spots back.
+      // shortcut: gives back spots for the first 100 Joins only, page through them if a visitor ever has more.
+      const { rows: joins } = await tablesDB.listRows({ databaseId: DB, tableId: "joins", queries: [Query.equal("playerId", me), Query.limit(100)] });
+      await deleteAll("joins", Query.equal("playerId", me));
+      await stepSpots(joins.map((j) => j.gameId), "decrement");
+      await deleteAll("checkIns", Query.equal("playerId", me));
+      await deleteAll("achievements", Query.equal("playerId", me));
+      const at = { databaseId: DB, tableId: "players", rowId: me };
+      const { photoFileId } = await tablesDB.getRow(at);
+      await tablesDB.updateRow({ ...at, data: DEMO_PROFILE });
+      if (photoFileId) await deletePhoto(photoFileId);
+
+      const rows = demoRows(now, await rowsByIds("games", WORLD.demo.joins));
+      for (const [tableId, list] of Object.entries(rows))
+        if (list.length) await tablesDB.createRows({ databaseId: DB, tableId, rows: list });
+      await stepSpots(rows.joins.map((j) => j.gameId), "increment");
+    } catch (e) {
+      deps.log("Demo Player reset failed", e);
     }
   }
 
@@ -755,7 +844,7 @@ export function createCore(deps: Deps) {
         databaseId: DB,
         tableId: "players",
         rowId: DEMO_PLAYER_ID,
-        data: { displayName: DEMO_NAME },
+        data: DEMO_PROFILE,
       });
       for (const { id, ...profile } of WORLD.players)
         await tablesDB.upsertRow({ databaseId: DB, tableId: "players", rowId: id, data: profile });
@@ -764,6 +853,7 @@ export function createCore(deps: Deps) {
     /** Signs a visitor in as the shared Demo Player, signing out earlier demo visitors. */
     async startDemo(now: Date): Promise<Session> {
       await refreshWorldIfStale(now);
+      await resetDemoPlayer(now);
       await users.deleteSessions({ userId: DEMO_PLAYER_ID });
       const { secret, expire } = await users.createSession({ userId: DEMO_PLAYER_ID });
       return { secret, expire };
@@ -925,11 +1015,7 @@ export function createCore(deps: Deps) {
       // Our own file name, so the bucket's jpg/jpeg extension rule never trips on the client's.
       await storage.createFile({ bucketId: PHOTOS, fileId, file: new File([file], "photo.jpg", { type: "image/jpeg" }) });
       await tablesDB.updateRow({ ...at, data: { photoFileId: fileId } });
-      if (previous)
-        await storage.deleteFile({ bucketId: PHOTOS, fileId: previous }).catch((e) => {
-          // The new photo is saved either way; a leftover file only costs storage.
-          if (errorCode(e) !== 404) deps.log(`Could not delete replaced photo ${previous}`, e);
-        });
+      if (previous) await deletePhoto(previous); // the new photo is saved either way
       return { ok: true };
     },
 

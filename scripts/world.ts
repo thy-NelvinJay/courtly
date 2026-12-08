@@ -140,4 +140,21 @@ export const WORLD: WorldTemplate = {
       joinedBy: [],
     },
   ],
+  // 9 ended Check-ins at 2 Courts and Joins on 2 past Pickup Games: First Bucket and Next Up earned.
+  // The Demo Player's fake location is Estefania, a third Court, so one Check-in there earns
+  // Regular and Court Hopper, and hosting earns Shot Caller.
+  demo: {
+    checkIns: [
+      { id: "demo-ci-01", courtId: "usls-coliseum", minutesAgo: 180 },
+      { id: "demo-ci-02", courtId: "mandalagan-barangay-court", minutesAgo: 900 },
+      { id: "demo-ci-03", courtId: "usls-coliseum", minutesAgo: 1400 },
+      { id: "demo-ci-04", courtId: "usls-coliseum", minutesAgo: 1650 },
+      { id: "demo-ci-05", courtId: "mandalagan-barangay-court", minutesAgo: 2300 },
+      { id: "demo-ci-06", courtId: "usls-coliseum", minutesAgo: 2800 },
+      { id: "demo-ci-07", courtId: "mandalagan-barangay-court", minutesAgo: 3400 },
+      { id: "demo-ci-08", courtId: "usls-coliseum", minutesAgo: 3800 },
+      { id: "demo-ci-09", courtId: "mandalagan-barangay-court", minutesAgo: 4250 },
+    ],
+    joins: ["seed-g-01", "seed-g-02"],
+  },
 };

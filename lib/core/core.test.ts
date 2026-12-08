@@ -703,6 +703,12 @@ describe("Activity feed", () => {
   });
 });
 
+/** The keys of the Achievements an action earned; throws if it was refused. */
+const earned = (result: { ok: true; earned?: { key: string }[] } | { error: string }) => {
+  if (!("ok" in result)) throw new Error(`Refused: ${result.error}`);
+  return (result.earned ?? []).map((a) => a.key);
+};
+
 describe("Achievements", () => {
   type Core = Awaited<ReturnType<typeof checkInSetup>>["core"];
   const READINGS: Record<string, typeof atUsls> = {
@@ -718,10 +724,6 @@ describe("Achievements", () => {
     return { appwrite, core };
   }
   /** The keys of the Achievements an action earned; fails the test if the action was refused. */
-  const earned = (result: { ok: true; earned?: { key: string }[] } | { error: string }) => {
-    if (!("ok" in result)) throw new Error(`Refused: ${result.error}`);
-    return (result.earned ?? []).map((a) => a.key);
-  };
   const checkInAt = async (core: Core, courtId: string, at = NOW, as = viewer) =>
     earned(await core.checkIn(as, courtId, READINGS[courtId], at));
 
@@ -1141,6 +1143,88 @@ describe("Demo world", () => {
       }
     }
     expect(wrong).toEqual([]);
+  });
+});
+
+/** The Demo Player's profile, with each Achievement as earned or its progress. */
+async function demoState(core: ReturnType<typeof setup>["core"]) {
+  const { achievements, activity, ...profile } = (await core.profile(demo, demo.id))!;
+  return { ...profile, achievements: achievements.map((a) => `${a.key} ${a.earnedAt ? "earned" : a.progress}`), activity };
+}
+
+describe("Demo Player reset", () => {
+  /** The Demo Player's starting state: 9 Check-ins at 2 Courts, 1 to 9 Joins, nothing hosted. */
+  const START = {
+    id: DEMO_PLAYER_ID,
+    displayName: "Demo Player",
+    photoUrl: null,
+    position: null,
+    skill: null,
+    homeCourt: null,
+    achievements: [
+      "first-bucket earned",
+      "regular 9/10 Check-ins",
+      "court-hopper 2/3 Courts",
+      "next-up earned",
+      expect.stringMatching(/^run-it-back [1-9]\/10 Joins$/),
+      "shot-caller 0/1 Pickup Games hosted",
+    ],
+    activity: expect.anything(),
+  };
+
+  it("starts the Demo Player with ended Check-ins, Joins on past Pickup Games, First Bucket and Next Up, nothing hosted", async () => {
+    const { core } = await worldSetup();
+
+    await core.startDemo(NOW);
+
+    const state = await demoState(core);
+    expect(state).toEqual(START);
+    expect((await core.courtsOverview(demo, undefined, NOW)).courts.some((c) => c.checkedIn)).toBe(false);
+    const joined = state.activity.activities.flatMap((a) => (a.kind === "joined" ? [Date.parse(a.game!.startsAt)] : []));
+    expect(joined.length).toBeGreaterThan(0);
+    expect(Math.max(...joined)).toBeLessThan(NOW.getTime());
+  });
+  it("puts the Demo Player back in that starting state after a messy session", async () => {
+    const { appwrite, core } = await worldSetup();
+    await core.ensurePlayer({ $id: ben.id, name: "Ben Reyes", email: "ben@example.com" });
+    await core.startDemo(NOW);
+    const spots = async () => Object.fromEntries((await allGames(core, ben, NOW)).map((g) => [g.id, g.spotsTaken]));
+    const spotsAtStart = await spots();
+    const nearby = (await core.courtsOverview(demo, undefined, NOW)).courts[0];
+    const game = { courtId: nearby.id, date: "2026-12-10", time: "19:00", maxPlayers: 10 };
+
+    // Edits the profile, adds a photo, hides Check-ins, Checks in nearby, hosts (Ben joins), joins a seeded game.
+    await core.updateProfile(demo, { displayName: "Messy", position: "center", skill: "advanced", homeCourtId: "usls-coliseum" });
+    await core.replacePhoto(demo, jpeg());
+    const photoUrl = (await core.profile(demo, demo.id))!.photoUrl!;
+    await hideCheckIns(appwrite, demo.id);
+    expect(earned(await core.checkIn(demo, nearby.id, undefined, NOW))).toEqual(["regular", "court-hopper"]);
+    expect(earned(await core.createGame(demo, game, NOW))).toEqual(["shot-caller"]);
+    const games = await allGames(core, demo, NOW);
+    await core.joinGame(ben, games.find((g) => g.hosting)!.id, NOW);
+    await core.joinGame(demo, games.find((g) => g.state === "upcoming" && !g.hosting && !g.cancelled)!.id, NOW);
+
+    await core.startDemo(later(10 * 60_000));
+
+    expect(await demoState(core)).toEqual(START);
+    expect(appwrite.view(photoUrl)).toBeUndefined();
+    expect(await spots()).toEqual(spotsAtStart);
+    // The demo works again: Checking in nearby (shown to others) earns Regular and Court Hopper, hosting earns Shot Caller.
+    const then = later(20 * 60_000);
+    expect(earned(await core.checkIn(demo, nearby.id, undefined, then))).toEqual(["regular", "court-hopper"]);
+    expect((await core.courtPage(ben, nearby.id, then))!.court.named.map((p) => p.id)).toContain(demo.id);
+    expect(earned(await core.createGame(demo, game, then))).toEqual(["shot-caller"]);
+  });
+
+  it("logs a failed reset and still signs the visitor in", async () => {
+    const { appwrite, core } = await worldSetup();
+    await core.startDemo(NOW);
+    appwrite.failWritesTo("checkIns");
+
+    const { secret } = await core.startDemo(later(10 * 60_000));
+
+    expect(await core.viewer(secret)).toEqual({ id: DEMO_PLAYER_ID, name: "Demo Player" });
+    expect(appwrite.logs()).toEqual(["Demo Player reset failed"]);
   });
 });
 
