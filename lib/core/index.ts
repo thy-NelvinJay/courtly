@@ -32,6 +32,13 @@ export type Deps = {
     get(): Promise<Models.User<Models.Preferences>>;
     deleteSession(p: { sessionId: string }): Promise<object>;
   };
+  /** Admin-client Storage: profile photos. */
+  storage: {
+    createFile(p: { bucketId: string; fileId: string; file: File }): Promise<Models.File>;
+    deleteFile(p: { bucketId: string; fileId: string }): Promise<object>;
+  };
+  /** A Storage file's public `view` URL, for a plain `<img>`. */
+  fileViewUrl(bucketId: string, fileId: string): string;
   log(message: string, error?: unknown): void;
 };
 
@@ -48,7 +55,8 @@ export type Court = {
 
 export type Viewer = { id: string; name: string };
 
-export type Player = { id: string; displayName: string };
+/** `photoUrl` is null until the Player uploads a profile photo. */
+export type Player = { id: string; displayName: string; photoUrl: string | null };
 
 /** What a Player says about themselves; position and skill are null until they set them. */
 export type Profile = Player & {
@@ -141,6 +149,12 @@ export type GameWithRoster = Game & { roster: (Player & { isHost: boolean })[] }
 export type NearbyCourt = Court & HereNow & { distance: number | null; nextGame: Game | null };
 
 const DB = "courtly";
+/** The profile photo bucket. */
+const PHOTOS = "photos";
+/** Under the 1 MB Server Action body limit, leaving room for the rest of the form. */
+const PHOTO_MAX_BYTES = 1_000_000;
+/** Every JPEG starts with these bytes; the declared type alone is the client's word. */
+const JPEG_SIGNATURE = [0xff, 0xd8, 0xff];
 export const DEMO_PLAYER_ID = "demo-player";
 const DEMO_NAME = "Demo Player";
 /** The Demo Player's fake location: a seeded Court they have not visited (ticket 11). */
@@ -287,7 +301,13 @@ function parseCourts(csv: string): Court[] {
 }
 
 export function createCore(deps: Deps) {
-  const { tablesDB, users, account } = deps;
+  const { tablesDB, users, account, storage } = deps;
+
+  const toPlayer = (row: Models.DefaultRow): Player => ({
+    id: row.$id,
+    displayName: row.displayName,
+    photoUrl: row.photoFileId ? deps.fileViewUrl(PHOTOS, row.photoFileId) : null,
+  });
 
   /** Creates the Player's `players` row on first sign-in; email is never stored. */
   async function ensurePlayer(
@@ -301,7 +321,7 @@ export function createCore(deps: Deps) {
         return tablesDB.getRow(at); // a simultaneous first sign-in created it
       });
     });
-    return { id: row.$id, displayName: row.displayName };
+    return toPlayer(row);
   }
 
   /** The Player's running Check-ins: at most one, barring a double-tap race. */
@@ -357,7 +377,7 @@ export function createCore(deps: Deps) {
   }
 
   async function playersByIds(ids: string[]): Promise<Player[]> {
-    return (await rowsByIds("players", ids)).map((p) => ({ id: p.$id, displayName: p.displayName }));
+    return (await rowsByIds("players", ids)).map(toPlayer);
   }
 
   /** The Player's `achievements` rows (at most one per catalogue key). */
@@ -723,8 +743,7 @@ export function createCore(deps: Deps) {
       if (!row) return null;
       const court = row.homeCourtId ? await findCourt(row.homeCourtId) : null;
       return {
-        id: row.$id,
-        displayName: row.displayName,
+        ...toPlayer(row),
         position: row.position ?? null,
         skill: row.skill ?? null,
         homeCourt: court && { id: court.id, name: court.name },
@@ -749,6 +768,25 @@ export function createCore(deps: Deps) {
         rowId: viewer.id,
         data: { displayName, position, skill, homeCourtId },
       });
+      return { ok: true };
+    },
+
+    /** Sets the Player's profile photo and deletes the one it replaces. */
+    async replacePhoto(viewer: Viewer, file: File): Promise<{ ok: true } | { error: "invalid-input" }> {
+      const head = await file.slice(0, JPEG_SIGNATURE.length).bytes();
+      if (file.type !== "image/jpeg" || file.size > PHOTO_MAX_BYTES || !JPEG_SIGNATURE.every((byte, i) => head[i] === byte))
+        return { error: "invalid-input" };
+      const at = { databaseId: DB, tableId: "players", rowId: viewer.id };
+      const { photoFileId: previous } = await tablesDB.getRow(at);
+      const fileId = ID.unique();
+      // Our own file name, so the bucket's jpg/jpeg extension rule never trips on the client's.
+      await storage.createFile({ bucketId: PHOTOS, fileId, file: new File([file], "photo.jpg", { type: "image/jpeg" }) });
+      await tablesDB.updateRow({ ...at, data: { photoFileId: fileId } });
+      if (previous)
+        await storage.deleteFile({ bucketId: PHOTOS, fileId: previous }).catch((e) => {
+          // The new photo is saved either way; a leftover file only costs storage.
+          if (errorCode(e) !== 404) deps.log(`Could not delete replaced photo ${previous}`, e);
+        });
       return { ok: true };
     },
 

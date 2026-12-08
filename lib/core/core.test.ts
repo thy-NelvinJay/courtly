@@ -349,7 +349,7 @@ describe("Pickup Games", () => {
         cancelled: false,
         joined: false,
         hosting: false,
-        roster: [{ id: viewer.id, displayName: "Ana Cruz", isHost: true }],
+        roster: [{ id: viewer.id, displayName: "Ana Cruz", photoUrl: null, isHost: true }],
       },
     ]);
   });
@@ -834,7 +834,7 @@ describe("Achievements", () => {
       id: expect.any(String),
       kind: "achievement",
       at: expect.any(String),
-      player: { id: ben.id, displayName: "Ben Reyes" },
+      player: { id: ben.id, displayName: "Ben Reyes", photoUrl: null },
       achievement: { key: "first-bucket", name: "First Bucket", description: "Checked in for the first time" },
     });
   });
@@ -948,6 +948,77 @@ describe("Profiles", () => {
   });
 });
 
+/** A JPEG of `size` bytes: the JPEG signature, then zeros. */
+function jpeg(size = 1000, type = "image/jpeg") {
+  const bytes = new Uint8Array(size);
+  bytes.set([0xff, 0xd8, 0xff]);
+  return new File([bytes], "photo.jpg", { type });
+}
+
+describe("Profile photos", () => {
+  it("shows the photo a Player uploads on their profile", async () => {
+    const { appwrite, core } = await checkInSetup();
+    const photo = jpeg();
+
+    expect(await core.replacePhoto(viewer, photo)).toEqual({ ok: true });
+
+    const { photoUrl } = (await core.profile(ben, viewer.id))!;
+    expect(await appwrite.view(photoUrl!)?.bytes()).toEqual(await photo.bytes());
+  });
+
+  it("deletes the previous photo when the Player uploads a new one", async () => {
+    const { appwrite, core } = await checkInSetup();
+    await core.replacePhoto(viewer, jpeg(1000));
+    const old = (await core.profile(viewer, viewer.id))!.photoUrl!;
+
+    await core.replacePhoto(viewer, jpeg(2000));
+
+    const { photoUrl } = (await core.profile(viewer, viewer.id))!;
+    expect(appwrite.view(old)).toBeUndefined();
+    expect(appwrite.view(photoUrl!)?.size).toBe(2000);
+  });
+
+  it("refuses anything but a JPEG of at most 1,000,000 bytes, keeping the current photo", async () => {
+    const { appwrite, core } = await checkInSetup();
+    await core.replacePhoto(viewer, jpeg());
+    const current = (await core.profile(viewer, viewer.id))!.photoUrl!;
+
+    for (const file of [
+      jpeg(1000, "image/png"),
+      new File(["<svg onload=alert(1)>"], "photo.jpg", { type: "image/jpeg" }), // not JPEG bytes
+      new File([], "photo.jpg", { type: "image/jpeg" }),
+      jpeg(1_000_001),
+    ]) {
+      expect(await core.replacePhoto(viewer, file)).toEqual({ error: "invalid-input" });
+    }
+    expect((await core.profile(viewer, viewer.id))!.photoUrl).toBe(current);
+    expect(appwrite.view(current)).toBeDefined();
+  });
+
+  it("shows the photo in the Player's Activity and on the Court they're at", async () => {
+    const { core } = await checkInSetup();
+    await core.replacePhoto(viewer, jpeg());
+    const { photoUrl } = (await core.profile(viewer, viewer.id))!;
+
+    await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
+
+    expect((await core.feedPage(ben)).activities.map((a) => a.player.photoUrl)).toContain(photoUrl);
+    expect((await core.courtPage(ben, "usls-coliseum", NOW))!.court.named).toEqual([{ id: viewer.id, displayName: "Ana Cruz", photoUrl }]);
+  });
+
+  it("gives Players without a photo none", async () => {
+    const { core } = await checkInSetup();
+
+    expect((await core.profile(viewer, ben.id))!.photoUrl).toBeNull();
+  });
+
+  it("accepts a 1,000,000-byte JPEG", async () => {
+    const { core } = await checkInSetup();
+
+    expect(await core.replacePhoto(viewer, jpeg(1_000_000))).toEqual({ ok: true });
+  });
+});
+
 describe("Seeding", () => {
   it("is idempotent", async () => {
     const { core } = setup();
@@ -1031,7 +1102,7 @@ describe("Real sign-in", () => {
 
     const player = await core.ensurePlayer({ $id: "u1", name: "Ana Cruz", email: "ana@example.com" });
 
-    expect(player).toEqual({ id: "u1", displayName: "Ana Cruz" });
+    expect(player).toEqual({ id: "u1", displayName: "Ana Cruz", photoUrl: null });
   });
 
   it("names a Player without a Google name after their email's local part", async () => {
@@ -1039,7 +1110,7 @@ describe("Real sign-in", () => {
 
     const player = await core.ensurePlayer({ $id: "u2", name: "", email: "ben.reyes@example.com" });
 
-    expect(player).toEqual({ id: "u2", displayName: "ben.reyes" });
+    expect(player).toEqual({ id: "u2", displayName: "ben.reyes", photoUrl: null });
   });
 
   it("keeps a returning Player's profile as it is", async () => {
@@ -1048,7 +1119,7 @@ describe("Real sign-in", () => {
 
     const player = await core.ensurePlayer({ $id: "u1", name: "Ana C. (new Google name)", email: "ana@example.com" });
 
-    expect(player).toEqual({ id: "u1", displayName: "Ana Cruz" });
+    expect(player).toEqual({ id: "u1", displayName: "Ana Cruz", photoUrl: null });
   });
 
   it("creates one Player when two first sign-ins land at once", async () => {
@@ -1058,8 +1129,8 @@ describe("Real sign-in", () => {
     const players = await Promise.all([core.ensurePlayer(ana), core.ensurePlayer(ana)]);
 
     expect(players).toEqual([
-      { id: "u1", displayName: "Ana Cruz" },
-      { id: "u1", displayName: "Ana Cruz" },
+      { id: "u1", displayName: "Ana Cruz", photoUrl: null },
+      { id: "u1", displayName: "Ana Cruz", photoUrl: null },
     ]);
   });
 
@@ -1075,6 +1146,7 @@ describe("Real sign-in", () => {
     expect(await core.ensurePlayer({ $id: userId, name: "Ben R", email: "ben.reyes@example.com" })).toEqual({
       id: userId,
       displayName: "ben.reyes",
+      photoUrl: null,
     });
   });
 

@@ -1,4 +1,4 @@
-import { Account, Client, TablesDB, Users } from "node-appwrite";
+import { Account, Client, Storage, TablesDB, Users } from "node-appwrite";
 import type { Deps } from "./core/index.ts";
 
 /** Real Appwrite services for core: admin (API key) client plus a per-cookie session client. */
@@ -13,6 +13,9 @@ export function appwriteDeps(env = process.env): Deps {
     account: new Account(admin),
     accountFor: (secret) =>
       new Account(new Client().setEndpoint(endpoint).setProject(project).setSession(secret)),
+    storage: new Storage(admin),
+    // The web SDK's getFileView URL; `project` in the query because a plain <img> sends no headers.
+    fileViewUrl: (bucketId, fileId) => `${endpoint}/storage/buckets/${bucketId}/files/${fileId}/view?project=${project}`,
     log: (message, error) => console.error(message, error),
   };
 }

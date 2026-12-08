@@ -72,6 +72,7 @@ export function createFakeAppwrite() {
   const tokens = new Map<string, string>(); // sign-in token secret -> userId
   const outbox: { email: string; link: string }[] = [];
   const transactions = new Map<string, Operation[]>(); // staged operations by transaction ID
+  const files = new Map<string, File>(); // by "bucketId/fileId"
   let failingTable: string | undefined; // the next write to it fails
   let paused = false;
   let sequence = 0;
@@ -308,6 +309,28 @@ export function createFakeAppwrite() {
     },
   };
 
+  const storage: Deps["storage"] = {
+    async createFile({ bucketId, fileId, file }) {
+      guard();
+      const bucket = config.buckets.find((b) => b.$id === bucketId);
+      if (!bucket) throw err("Storage bucket with the requested ID could not be found.", 404, "storage_bucket_not_found");
+      if (files.has(`${bucketId}/${fileId}`))
+        throw err("A storage file with the requested ID already exists.", 409, "storage_file_already_exists");
+      if (file.size > bucket.maximumFileSize) throw err("File size not allowed", 400, "storage_invalid_file_size");
+      if (!bucket.allowedFileExtensions.includes(file.name.split(".").pop()!.toLowerCase()))
+        throw err("File extension not allowed", 400, "storage_file_type_unsupported");
+      files.set(`${bucketId}/${fileId}`, file);
+      return { $id: fileId, bucketId, name: file.name, sizeOriginal: file.size } as Models.File;
+    },
+    async deleteFile({ bucketId, fileId }) {
+      guard();
+      if (!files.delete(`${bucketId}/${fileId}`))
+        throw err("The requested file could not be found.", 404, "storage_file_not_found");
+      return {};
+    },
+  };
+  const VIEW = /^https:\/\/fake-appwrite\.test\/storage\/buckets\/([^/]+)\/files\/([^/]+)\/view$/;
+
   const accountFor: Deps["accountFor"] = (secret) => {
     const signedIn = () => {
       guard();
@@ -330,7 +353,20 @@ export function createFakeAppwrite() {
   };
 
   return {
-    deps: { tablesDB, users: usersService, account, accountFor, log: () => {} } satisfies Deps,
+    deps: {
+      tablesDB,
+      users: usersService,
+      account,
+      accountFor,
+      storage,
+      fileViewUrl: (bucketId, fileId) => `https://fake-appwrite.test/storage/buckets/${bucketId}/files/${fileId}/view`,
+      log: () => {},
+    } satisfies Deps,
+    /** The file a browser gets from a `view` URL, or undefined once it is deleted. */
+    view: (url: string) => {
+      const [, bucketId, fileId] = url.match(VIEW) ?? [];
+      return files.get(`${bucketId}/${fileId}`);
+    },
     /** Links the fake "emailed" to an address, oldest first. */
     inbox: (email: string) => outbox.filter((m) => m.email === email).map((m) => m.link),
     /** The next write to `tableId` fails with a 500, inside a transaction or not. */

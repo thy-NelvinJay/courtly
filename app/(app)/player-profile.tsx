@@ -6,6 +6,7 @@ import { courtly } from "@/lib/courtly";
 import { cn } from "@/lib/utils";
 import { ActivityList } from "./activity-list";
 import { LocalTime } from "./local-time";
+import { PhotoUpload } from "./profile/photo-upload";
 import { ProfileForm } from "./profile/profile-form";
 
 /** A Player's profile, Achievements and recent Activity; the viewer's own comes with its edit form. */
@@ -38,6 +39,7 @@ export async function PlayerProfile({ viewer, playerId }: { viewer: Viewer; play
       {own && (
         <details className="mt-4">
           <summary className="cursor-pointer text-sm font-medium">Edit profile</summary>
+          <PhotoUpload hasPhoto={!!profile.photoUrl} />
           <ProfileForm profile={about} courts={courts} />
         </details>
       )}

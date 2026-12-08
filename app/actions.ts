@@ -86,6 +86,16 @@ export async function updateProfile(_previous: ProfileState, form: FormData): Pr
   return result;
 }
 
+/** `photo` is the browser-resized JPEG; core checks it is one. */
+export async function uploadPhoto(form: FormData) {
+  const viewer = await requireViewer();
+  const photo = form.get("photo");
+  if (!(photo instanceof File)) return { error: "invalid-input" } as const;
+  const result = await courtly((c) => c.replacePhoto(viewer, photo));
+  if ("ok" in result) refresh();
+  return result;
+}
+
 async function changeGame(gameId: string, change: "joinGame" | "leaveGame" | "cancelGame") {
   const viewer = await requireViewer();
   const result = await courtly((c) => c[change](viewer, String(gameId), new Date()));
