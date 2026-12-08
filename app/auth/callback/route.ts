@@ -8,6 +8,7 @@ export async function GET(request: NextRequest) {
   const secret = request.nextUrl.searchParams.get("secret");
   const session = userId && secret ? await courtly((c) => c.finishSignIn(userId, secret)) : null;
   if (!session) redirect("/auth/failed");
+  await courtly((c) => c.refreshWorldIfStale(new Date()));
   await setSessionCookie(session);
   redirect("/courts");
 }

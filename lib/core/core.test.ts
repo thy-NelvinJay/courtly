@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { type ActivityPage, createCore, DEMO_PLAYER_ID, isProjectPaused } from "./index.ts";
 import { createFakeAppwrite } from "./testing/fake-appwrite.ts";
+import { WORLD } from "../../scripts/world.ts";
 
 const CSV = `name,address,lat,lng,hoops,indoor,timeZone
 "USLS Coliseum","Gallardo Street, Villamonte, Bacolod","10.67866","122.96133",2,true,Asia/Manila
@@ -1040,12 +1042,114 @@ describe("Seeding", () => {
   });
 });
 
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+const later = (ms: number) => new Date(NOW.getTime() + ms);
+
+/** The real seed Courts and seeded Players, as `npm run seed` writes them. */
+async function worldSetup() {
+  const { appwrite, core } = setup();
+  await core.seed(readFileSync(new URL("../../scripts/seed-courts.csv", import.meta.url), "utf8"));
+  return { appwrite, core };
+}
+
+/** Every listed Pickup Game at every Court, as `as` sees them at `now`. */
+async function allGames(core: ReturnType<typeof setup>["core"], as: typeof viewer, now: Date) {
+  const { courts } = await core.courtsOverview(as, undefined, now);
+  return (await Promise.all(courts.map((c) => core.courtPage(as, c.id, now)))).flatMap((page) => page!.games);
+}
+
+describe("Demo world", () => {
+  it("fills a stale world relative to now: Players here now, recent Activity, Pickup Games on now and upcoming", async () => {
+    const { core } = await worldSetup();
+
+    await core.refreshWorldIfStale(NOW);
+
+    const { courts } = await core.courtsOverview(viewer, undefined, NOW);
+    expect(courts.reduce((n, c) => n + c.hereNow, 0)).toBeGreaterThan(0);
+    const times = (await core.feedPage(viewer)).activities.map((a) => Date.parse(a.at));
+    expect(times.length).toBeGreaterThan(0);
+    expect(Math.max(...times)).toBeLessThanOrEqual(NOW.getTime());
+    expect(Math.min(...times)).toBeGreaterThan(NOW.getTime() - 4 * DAY);
+    const games = await allGames(core, viewer, NOW);
+    expect(games.map((g) => g.state)).toEqual(expect.arrayContaining(["on-now", "upcoming"]));
+    expect(Math.max(...games.map((g) => Date.parse(g.startsAt)))).toBeLessThanOrEqual(NOW.getTime() + 14 * DAY);
+  });
+  it("keeps a world refreshed within the hour, and rewrites it relative to now after that", async () => {
+    const { core } = await worldSetup();
+    const newest = async () => (await core.feedPage(viewer)).activities[0].at;
+    await core.refreshWorldIfStale(NOW);
+    const first = await newest();
+
+    await core.refreshWorldIfStale(later(59 * 60_000));
+    expect(await newest()).toBe(first);
+
+    await core.refreshWorldIfStale(later(61 * 60_000));
+    expect(Date.parse(await newest()) - Date.parse(first)).toBe(61 * 60_000);
+  });
+  it("keeps real Players' own Check-ins, Pickup Games and Achievements, but not their Joins on seeded Pickup Games", async () => {
+    const { core } = await worldSetup();
+    await core.ensurePlayer({ $id: viewer.id, name: "Ana Cruz", email: "ana@example.com" });
+    await core.refreshWorldIfStale(NOW);
+    await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
+    await core.createGame(viewer, { courtId: "usls-coliseum", date: "2026-12-10", time: "19:00", maxPlayers: 10 }, NOW);
+    const seeded = (await allGames(core, viewer, NOW)).find((g) => g.state === "upcoming" && !g.hosting && !g.cancelled)!;
+    expect(await core.joinGame(viewer, seeded.id, NOW)).toMatchObject({ ok: true });
+
+    await core.refreshWorldIfStale(later(2 * HOUR));
+
+    const games = await allGames(core, viewer, later(2 * HOUR));
+    expect(games.filter((g) => g.hosting)).toHaveLength(1);
+    const rejoined = games.find((g) => g.id === seeded.id)!;
+    expect(rejoined.joined).toBe(false);
+    expect(rejoined.spotsTaken).toBe(rejoined.roster.length);
+    const ana = (await core.profile(viewer, viewer.id))!;
+    expect(ana.activity.activities.filter((a) => a.kind !== "achievement").map((a) => a.kind).sort()).toEqual(["check-in", "created"]);
+    expect(ana.achievements.filter((a) => a.earnedAt).map((a) => a.key)).toEqual(["first-bucket", "next-up", "shot-caller"]);
+  });
+  it("logs a failed refresh, still signs the demo visitor in, and retries at the next sign-in", async () => {
+    const { appwrite, core } = await worldSetup();
+    appwrite.failWritesTo("checkIns");
+
+    const { secret } = await core.startDemo(NOW);
+
+    expect(await core.viewer(secret)).toEqual({ id: DEMO_PLAYER_ID, name: "Demo Player" });
+    expect(appwrite.logs()).toEqual(["Demo world refresh failed"]);
+    await core.refreshWorldIfStale(later(60_000));
+    expect((await core.courtsOverview(viewer, undefined, later(60_000))).courts.some((c) => c.hereNow > 0)).toBe(true);
+  });
+  it("gives seeded Players the Achievements their seeded history has reached, each just after the action that earned it", async () => {
+    const { core } = await worldSetup();
+    await core.refreshWorldIfStale(NOW);
+
+    const wrong = [];
+    for (const { id } of WORLD.players) {
+      const { achievements } = (await core.profile(viewer, id))!;
+      const activity = [];
+      let cursor: string | undefined;
+      do {
+        const page = await core.playerActivity(viewer, id, cursor);
+        activity.push(...page.activities);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      const actionTimes = activity.filter((a) => a.kind !== "achievement").map((a) => Date.parse(a.at));
+      for (const a of achievements) {
+        const [count, target] = a.progress.split(" ")[0].split("/").map(Number);
+        const earnedAt = a.earnedAt ? Date.parse(a.earnedAt) : null;
+        if ((earnedAt !== null) !== (count === target) || (earnedAt !== null && !actionTimes.includes(earnedAt - 1)))
+          wrong.push(`${id} ${a.key}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+});
+
 describe("Try demo", () => {
   it("signs the visitor in as the Demo Player", async () => {
     const { core } = setup();
     await core.seed(CSV);
 
-    const session = await core.startDemo();
+    const session = await core.startDemo(NOW);
 
     expect(await core.viewer(session.secret)).toEqual({ id: "demo-player", name: "Demo Player" });
   });
@@ -1054,8 +1158,8 @@ describe("Try demo", () => {
     const { core } = setup();
     await core.seed(CSV);
 
-    const first = await core.startDemo();
-    const second = await core.startDemo();
+    const first = await core.startDemo(NOW);
+    const second = await core.startDemo(NOW);
 
     expect(await core.viewer(first.secret)).toBeNull();
     expect(await core.viewer(second.secret)).toEqual({ id: "demo-player", name: "Demo Player" });
@@ -1072,7 +1176,7 @@ describe("Sign out", () => {
   it("ends the session, for the Demo Player too", async () => {
     const { core } = setup();
     await core.seed(CSV);
-    const { secret } = await core.startDemo();
+    const { secret } = await core.startDemo(NOW);
 
     await core.signOut(secret);
 
@@ -1085,10 +1189,10 @@ describe("Paused project", () => {
   it("is recognised whatever the visitor was doing", async () => {
     const { appwrite, core } = setup();
     await core.seed(CSV);
-    const { secret } = await core.startDemo();
+    const { secret } = await core.startDemo(NOW);
     appwrite.pause();
 
-    for (const attempt of [core.courtsOverview(viewer, undefined, NOW), core.startDemo(), core.viewer(secret)]) {
+    for (const attempt of [core.courtsOverview(viewer, undefined, NOW), core.startDemo(NOW), core.viewer(secret)]) {
       const error = await attempt.catch((e: unknown) => e);
       expect(isProjectPaused(error)).toBe(true);
     }

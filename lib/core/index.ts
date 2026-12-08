@@ -3,6 +3,7 @@
 // Server-side only, but no `server-only` import: the seed script and Vitest run it on plain
 // Node. The Next.js boundary is lib/courtly.ts.
 import { ID, OAuthProvider, Query, type Models } from "node-appwrite";
+import { WORLD } from "../../scripts/world.ts";
 
 export type Deps = {
   tablesDB: {
@@ -11,6 +12,8 @@ export type Deps = {
     getRow(p: { databaseId: string; tableId: string; rowId: string }): Promise<Models.DefaultRow>;
     createRow(p: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown> }): Promise<Models.DefaultRow>;
     updateRow(p: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown> }): Promise<Models.DefaultRow>;
+    createRows(p: { databaseId: string; tableId: string; rows: object[] }): Promise<Models.RowList<Models.DefaultRow>>;
+    deleteRows(p: { databaseId: string; tableId: string; queries?: string[] }): Promise<Models.RowList<Models.DefaultRow>>;
     createTransaction(p?: { ttl?: number }): Promise<Models.Transaction>;
     createOperations(p: { transactionId: string; operations?: object[] }): Promise<Models.Transaction>;
     updateTransaction(p: { transactionId: string; commit?: boolean; rollback?: boolean }): Promise<Models.Transaction>;
@@ -20,6 +23,7 @@ export type Deps = {
     create(p: { userId: string; name?: string }): Promise<Models.User<Models.Preferences>>;
     deleteSessions(p: { userId: string }): Promise<object>;
     createSession(p: { userId: string }): Promise<Models.Session>;
+    updatePrefs(p: { userId: string; prefs: object }): Promise<object>;
   };
   /** Admin-client Account: sign-in tokens and exchanging them for sessions. */
   account: {
@@ -93,6 +97,31 @@ export type Achievement = { key: string; name: string; description: string };
  */
 export type AchievementProgress = Achievement & { earnedAt: string | null; progress: string };
 
+/** A seeded Player's profile, written once by the seed and never refreshed. */
+export type SeededPlayer = { id: string; displayName: string; position?: Position; skill?: SkillLevel; homeCourtId?: string };
+
+/**
+ * The demo world, rewritten relative to now by each refresh, with fixed row IDs. A Check-in started
+ * `minutesAgo` and runs its 2h. A Pickup Game starts `day` Court-local days from today at `time`
+ * ("HH:MM"), or "on-now" (30 to 60 minutes ago); it was created `createdHoursBefore` hours before
+ * its start or now, whichever is earlier, and `joinedBy` join in order after the Host.
+ */
+export type WorldTemplate = {
+  players: SeededPlayer[];
+  checkIns: { id: string; playerId: string; courtId: string; minutesAgo: number }[];
+  games: {
+    id: string;
+    courtId: string;
+    hostId: string;
+    start: { day: number; time: string } | "on-now";
+    createdHoursBefore: number;
+    maxPlayers: number;
+    skillLevel?: SkillLevel;
+    cancelled?: boolean;
+    joinedBy: string[];
+  }[];
+};
+
 /** One page of Activity, newest first; pass `nextCursor` back for the next page (null on the last). */
 export type ActivityPage = { activities: Activity[]; nextCursor: string | null };
 
@@ -165,6 +194,10 @@ const isDemo = (viewer: Viewer) => viewer.id === DEMO_PLAYER_ID;
 /** Query for Check-ins still running at `now`; ended ones have `endsAt <= now`. */
 const running = (now: Date) => Query.greaterThan("endsAt", now.toISOString());
 
+const HOUR_MS = 3600_000;
+/** A world older than this is rewritten at the next "Try demo" or sign-in. */
+const WORLD_MAX_AGE_MS = HOUR_MS;
+
 const CHECK_IN_HOURS = 2;
 /** Both the furthest a Player may be from the Court and the worst GPS accuracy accepted. */
 const CHECK_IN_METRES = 200;
@@ -214,6 +247,77 @@ function localStart(date: string, time: string, timeZone: string): Date | null {
 /** The Court-local "YYYY-MM-DD" date at a moment. */
 const localDate = (at: Date, timeZone: string) =>
   Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
+
+/**
+ * The world template's rows as of `now`, its seeded Players' Achievements included; `timeZones` maps
+ * each Pickup Game's Court to its IANA time zone.
+ */
+function worldRows(now: Date, timeZones: Map<string, string>) {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const nowMs = now.getTime();
+  const actions: { playerId: string; at: number; count: Count; courtId?: string }[] = [];
+
+  const checkIns = WORLD.checkIns.map(({ id, playerId, courtId, minutesAgo }) => {
+    const at = nowMs - minutesAgo * 60_000;
+    actions.push({ playerId, at, count: "checkIns", courtId });
+    return { $id: id, $createdAt: iso(at), playerId, courtId, endsAt: iso(at + CHECK_IN_HOURS * HOUR_MS), hidden: false };
+  });
+
+  const games: object[] = [];
+  const joins: object[] = [];
+  for (const g of WORLD.games) {
+    const timeZone = timeZones.get(g.courtId);
+    const halfHour = HOUR_MS / 2;
+    const startsAt =
+      g.start === "on-now"
+        ? Math.floor(nowMs / halfHour) * halfHour - halfHour // on the half hour, Court-local too in whole- and half-hour zones
+        : timeZone &&
+          localStart(Temporal.PlainDate.from(localDate(now, timeZone)).add({ days: g.start.day }).toString(), g.start.time, timeZone)?.getTime();
+    if (!timeZone || !startsAt) throw new Error(`World Pickup Game ${g.id}: Court not seeded or start time malformed`);
+    const until = Math.min(startsAt, nowMs);
+    const createdAt = until - g.createdHoursBefore * HOUR_MS;
+    games.push({
+      $id: g.id,
+      $createdAt: iso(createdAt),
+      courtId: g.courtId,
+      hostId: g.hostId,
+      startsAt: iso(startsAt),
+      maxPlayers: g.maxPlayers,
+      skillLevel: g.skillLevel,
+      cancelled: !!g.cancelled,
+      spotsTaken: 1 + g.joinedBy.length,
+    });
+    actions.push({ playerId: g.hostId, at: createdAt, count: "hosted" });
+    const players = [g.hostId, ...g.joinedBy];
+    players.forEach((playerId, i) => {
+      // The Host joins as they create it; the rest spread evenly until it starts (or now).
+      const at = createdAt + Math.round((i / players.length) * (until - createdAt));
+      joins.push({ $id: i ? `${g.id}-j${i}` : `${g.id}-host`, $createdAt: iso(at), gameId: g.id, playerId, isHost: i === 0 });
+      actions.push({ playerId, at, count: "joins" });
+    });
+  }
+
+  // Each seeded Player earns an Achievement at the action that first reaches its target, as live.
+  const achievements = WORLD.players.flatMap(({ id: playerId }) => {
+    const counts: Record<Count, number> = { checkIns: 0, courts: 0, joins: 0, hosted: 0 };
+    const courts = new Set<string>();
+    const earned = new Set<string>();
+    return actions
+      .filter((a) => a.playerId === playerId)
+      .sort((a, b) => a.at - b.at)
+      .flatMap((a) => {
+        counts[a.count]++;
+        if (a.courtId) counts.courts = courts.add(a.courtId).size;
+        return ACHIEVEMENTS.filter((x) => !earned.has(x.key) && counts[x.count] >= x.target).map((x) => {
+          earned.add(x.key);
+          // A millisecond after the action, as when earned live, so the feed shows it above the action.
+          return { $id: `${playerId}-${x.key}`, $createdAt: iso(a.at + 1), playerId, achievementKey: x.key };
+        });
+      });
+  });
+
+  return { checkIns, games, joins, achievements };
+}
 
 /** False for NaN and out-of-range coordinates. */
 const onEarth = ({ lat, lng }: Location) => Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -322,6 +426,40 @@ export function createCore(deps: Deps) {
       });
     });
     return toPlayer(row);
+  }
+
+  /** Deletes every row matching `filter`, 100 per request (Appwrite Free's bulk limit). */
+  async function deleteAll(tableId: string, filter: string) {
+    for (;;) {
+      const { total } = await tablesDB.deleteRows({ databaseId: DB, tableId, queries: [filter, Query.limit(100)] });
+      if (total < 100) return;
+    }
+  }
+
+  /**
+   * Rewrites the world template relative to now when the last refresh (the Demo Player's prefs
+   * `lastRefreshAt`) is over an hour old. Failures are logged, never raised: sign-in goes on.
+   */
+  async function refreshWorldIfStale(now: Date): Promise<void> {
+    try {
+      const { prefs } = await users.get({ userId: DEMO_PLAYER_ID });
+      const last = Date.parse((prefs as { lastRefreshAt?: string }).lastRefreshAt ?? ""); // NaN, so stale, if never refreshed
+      if (now.getTime() - last < WORLD_MAX_AGE_MS) return;
+      const courts = await rowsByIds("courts", WORLD.games.map((g) => g.courtId));
+      const rows = worldRows(now, new Map(courts.map((c) => [c.$id, c.timeZone])));
+      const seeded = WORLD.players.map((p) => p.id);
+      // Every Join on a seeded Pickup Game goes, real Players' too, so its spots match the template again.
+      await deleteAll("joins", Query.equal("gameId", WORLD.games.map((g) => g.id)));
+      await deleteAll("games", Query.equal("hostId", seeded));
+      await deleteAll("checkIns", Query.equal("playerId", seeded));
+      await deleteAll("achievements", Query.equal("playerId", seeded));
+      for (const [tableId, list] of Object.entries(rows))
+        for (let i = 0; i < list.length; i += 100)
+          await tablesDB.createRows({ databaseId: DB, tableId, rows: list.slice(i, i + 100) });
+      await users.updatePrefs({ userId: DEMO_PLAYER_ID, prefs: { ...prefs, lastRefreshAt: now.toISOString() } });
+    } catch (e) {
+      deps.log("Demo world refresh failed", e);
+    }
   }
 
   /** The Player's running Check-ins: at most one, barring a double-tap race. */
@@ -599,7 +737,7 @@ export function createCore(deps: Deps) {
   }
 
   return {
-    /** Writes the seed Courts (idempotent: fixed IDs from the Court name). */
+    /** Writes the seed Courts, seeded Players and the Demo Player (idempotent: fixed IDs). */
     async seed(csv: string) {
       for (const { id, lat, lng, ...court } of parseCourts(csv))
         await tablesDB.upsertRow({
@@ -619,16 +757,21 @@ export function createCore(deps: Deps) {
         rowId: DEMO_PLAYER_ID,
         data: { displayName: DEMO_NAME },
       });
+      for (const { id, ...profile } of WORLD.players)
+        await tablesDB.upsertRow({ databaseId: DB, tableId: "players", rowId: id, data: profile });
     },
 
     /** Signs a visitor in as the shared Demo Player, signing out earlier demo visitors. */
-    async startDemo(): Promise<Session> {
+    async startDemo(now: Date): Promise<Session> {
+      await refreshWorldIfStale(now);
       await users.deleteSessions({ userId: DEMO_PLAYER_ID });
       const { secret, expire } = await users.createSession({ userId: DEMO_PLAYER_ID });
       return { secret, expire };
     },
 
     ensurePlayer,
+
+    refreshWorldIfStale,
 
     /** Google's consent page; Google returns to `callbackUrl` with `userId` and `secret`, or to `failureUrl`. */
     googleSignInUrl(callbackUrl: string, failureUrl: string): Promise<string> {

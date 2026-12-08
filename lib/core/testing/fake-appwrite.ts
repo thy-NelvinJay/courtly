@@ -73,6 +73,7 @@ export function createFakeAppwrite() {
   const outbox: { email: string; link: string }[] = [];
   const transactions = new Map<string, Operation[]>(); // staged operations by transaction ID
   const files = new Map<string, File>(); // by "bucketId/fileId"
+  const logs: string[] = [];
   let failingTable: string | undefined; // the next write to it fails
   let paused = false;
   let sequence = 0;
@@ -85,6 +86,30 @@ export function createFakeAppwrite() {
     if (!tables.has(tableId)) tables.set(tableId, new Map());
     return tables.get(tableId)!;
   };
+
+  /** Every row `queries` match, in order, and how many to return: a limit query's, else `limit`. */
+  function select(tableId: string, queries: string[], limit: number) {
+    const { columns } = schema(tableId);
+    const known = (q: Query): boolean =>
+      q.attribute === undefined
+        ? ((q.values ?? []) as Query[]).every((sub) => typeof sub !== "object" || known(sub))
+        : q.attribute.startsWith("$") || columns.some((c) => c.key === q.attribute);
+    let rows = [...rowsOf(tableId).values()];
+    const orders: Query[] = [];
+    for (const q of queries.map((json) => JSON.parse(json) as Query)) {
+      if (!known(q))
+        throw err(`Invalid query: Attribute not found in schema: ${q.attribute}`, 400, "general_query_invalid");
+      if (q.method === "limit") limit = q.values![0] as number;
+      else if (q.method === "orderAsc" || q.method === "orderDesc") orders.push(q);
+      else rows = rows.filter((r) => matches(r, q));
+    }
+    rows.sort((a, b) => Number(a.$sequence) - Number(b.$sequence));
+    for (const o of [...orders].reverse()) {
+      const dir = o.method === "orderAsc" ? 1 : -1;
+      rows.sort((a, b) => dir * compare(a[o.attribute!], b[o.attribute!]));
+    }
+    return { rows, limit };
+  }
 
   function write(tableId: string, rowId: string, data: Record<string, unknown>, existing?: Row): Row {
     if (tableId === failingTable) {
@@ -134,27 +159,20 @@ export function createFakeAppwrite() {
   const tablesDB: Deps["tablesDB"] = {
     async listRows({ tableId, queries = [] }) {
       guard();
-      const { columns } = schema(tableId);
-      const known = (q: Query): boolean =>
-        q.attribute === undefined
-          ? ((q.values ?? []) as Query[]).every((sub) => typeof sub !== "object" || known(sub))
-          : q.attribute.startsWith("$") || columns.some((c) => c.key === q.attribute);
-      let rows = [...rowsOf(tableId).values()];
-      let limit = DEFAULT_LIMIT;
-      const orders: Query[] = [];
-      for (const q of queries.map((json) => JSON.parse(json) as Query)) {
-        if (!known(q))
-          throw err(`Invalid query: Attribute not found in schema: ${q.attribute}`, 400, "general_query_invalid");
-        if (q.method === "limit") limit = q.values![0] as number;
-        else if (q.method === "orderAsc" || q.method === "orderDesc") orders.push(q);
-        else rows = rows.filter((r) => matches(r, q));
-      }
-      rows.sort((a, b) => Number(a.$sequence) - Number(b.$sequence));
-      for (const o of [...orders].reverse()) {
-        const dir = o.method === "orderAsc" ? 1 : -1;
-        rows.sort((a, b) => dir * compare(a[o.attribute!], b[o.attribute!]));
-      }
+      const { rows, limit } = select(tableId, queries, DEFAULT_LIMIT);
       return { total: rows.length, rows: structuredClone(rows.slice(0, limit)) };
+    },
+    async createRows({ tableId, rows }) {
+      guard();
+      const created = (rows as Record<string, unknown>[]).map(({ $id, ...data }) => create(tableId, $id as string, data));
+      return { total: created.length, rows: created };
+    },
+    async deleteRows({ tableId, queries = [] }) {
+      guard();
+      const selected = select(tableId, queries, Infinity); // live: no queries at all deletes every row
+      const rows = selected.rows.slice(0, selected.limit);
+      for (const r of rows) rowsOf(tableId).delete(r.$id);
+      return { total: rows.length, rows: structuredClone(rows) };
     },
     async upsertRow({ tableId, rowId, data = {} }) {
       guard();
@@ -269,6 +287,13 @@ export function createFakeAppwrite() {
       if (!users.has(userId)) throw err("User with the requested ID could not be found.", 404, "user_not_found");
       return newSession(userId);
     },
+    async updatePrefs({ userId, prefs }) {
+      guard();
+      const user = users.get(userId);
+      if (!user) throw err("User with the requested ID could not be found.", 404, "user_not_found");
+      user.prefs = structuredClone(prefs) as Models.Preferences;
+      return structuredClone(prefs);
+    },
   };
 
   const newUser = (userId: string, name: string, email: string) => {
@@ -360,8 +385,12 @@ export function createFakeAppwrite() {
       accountFor,
       storage,
       fileViewUrl: (bucketId, fileId) => `https://fake-appwrite.test/storage/buckets/${bucketId}/files/${fileId}/view`,
-      log: () => {},
+      log: (message) => {
+        logs.push(message);
+      },
     } satisfies Deps,
+    /** Messages core logged, oldest first. */
+    logs: () => [...logs],
     /** The file a browser gets from a `view` URL, or undefined once it is deleted. */
     view: (url: string) => {
       const [, bucketId, fileId] = url.match(VIEW) ?? [];

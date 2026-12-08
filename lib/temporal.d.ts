@@ -9,6 +9,8 @@ declare namespace Temporal {
     toPlainDate(): PlainDate;
   }
   class PlainDate {
+    static from(item: string): PlainDate;
+    add(duration: { days: number }): PlainDate;
     toString(): string;
   }
   class Instant {

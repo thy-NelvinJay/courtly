@@ -17,7 +17,7 @@ async function origin() {
 }
 
 export async function tryDemo() {
-  await setSessionCookie(await courtly((c) => c.startDemo()));
+  await setSessionCookie(await courtly((c) => c.startDemo(new Date())));
   redirect("/courts");
 }
 
