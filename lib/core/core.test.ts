@@ -527,6 +527,17 @@ describe("Joining Pickup Games", () => {
     expect(await core.leaveGame(ben, gameId, NOW)).toEqual({ error: "game-cancelled" });
     expect(await core.cancelGame(viewer, gameId, NOW)).toEqual({ error: "game-cancelled" });
   });
+  it("shows a cancelled Pickup Game on the Court page only to its Host and the Players who joined it", async () => {
+    const core = await setup();
+    const gameId = await hostGame(core);
+    await core.joinGame(ben, gameId, NOW);
+    await core.cancelGame(viewer, gameId, NOW);
+
+    const games = async (as: typeof viewer) => (await core.courtPage(as, "usls-coliseum", NOW))!.games.map((g) => g.id);
+    expect(await games(viewer)).toEqual([gameId]);
+    expect(await games(ben)).toEqual([gameId]);
+    expect(await games(cy)).toEqual([]);
+  });
   it("locks Join, leave and cancel once the Pickup Game starts", async () => {
     const core = await setup();
     const gameId = await hostGame(core);

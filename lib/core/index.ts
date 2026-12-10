@@ -818,8 +818,10 @@ export function createCore(deps: Deps) {
       queries: [Query.equal("gameId", games.map((g) => g.$id)), Query.orderAsc("$createdAt"), Query.limit(100 * MAX_PLAYERS)],
     });
     const players = await playersByIds(joins.map((j) => j.playerId));
-    return games.map((g) => ({
-      ...toGame(g, now, viewer, joins.some((j) => j.gameId === g.$id && j.playerId === viewer.id)),
+    const joined = (g: Models.DefaultRow) => joins.some((j) => j.gameId === g.$id && j.playerId === viewer.id);
+    // A cancelled Pickup Game is news only to its Host and the Players who joined it (the Host has a Join too).
+    return games.filter((g) => !g.cancelled || joined(g)).map((g) => ({
+      ...toGame(g, now, viewer, joined(g)),
       roster: joins
         .filter((j) => j.gameId === g.$id)
         .sort((a, b) => Number(b.isHost) - Number(a.isHost))
