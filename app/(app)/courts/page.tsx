@@ -17,10 +17,26 @@ export default function CourtsPage({ searchParams }: PageProps<"/courts">) {
   return (
     <>
       <h1 className="mb-4 text-2xl font-semibold">Courts</h1>
-      <Suspense fallback={<p className="text-muted-foreground">Loading Courts…</p>}>
+      <Suspense fallback={<CourtsSkeleton />}>
         <CourtList searchParams={searchParams} />
       </Suspense>
     </>
+  );
+}
+
+/** Placeholder rows the height of real ones, so nothing jumps when the list arrives. */
+function CourtsSkeleton() {
+  return (
+    <ul aria-label="Loading Courts" className="divide-y rounded-lg border">
+      {[0, 1, 2].map((i) => (
+        <li key={i} className="space-y-2 p-3">
+          <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
+          <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
+          <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
+          <div className="ml-auto h-10 w-24 animate-pulse rounded-lg bg-muted" />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -61,6 +77,17 @@ function HereNowSummary({ count, named }: { count: number; named: Player[] }) {
   );
 }
 
+/** "7 spots left", in amber once 2 or fewer remain. */
+function SpotsLeft({ game }: { game: { spotsTaken: number; maxPlayers: number } }) {
+  const left = game.maxPlayers - game.spotsTaken;
+  if (left <= 0) return null; // the row's action already says "Game full"
+  return (
+    <p className={cn("tabular-nums", left <= 2 ? "font-medium text-amber-600 dark:text-amber-400" : "text-muted-foreground")}>
+      {left} {left === 1 ? "spot" : "spots"} left
+    </p>
+  );
+}
+
 const formatDistance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
 
 async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchParams">) {
@@ -82,53 +109,57 @@ async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchPar
     <>
       <ViewToggle map={false} />
       {usesDeviceLocation && <DeviceLocation current={locationCookie} />}
-      <ul className="divide-y rounded-lg border">
-        {/* The Court the Player is at comes first; the rest keep their order. */}
-        {courts.toSorted((a, b) => Number(b.checkedIn) - Number(a.checkedIn)).map((court) => {
-          // Check in only where it can work: within range, or anywhere for the Demo Player. Check out always.
-          const canCheckIn =
-            court.checkedIn || !usesDeviceLocation || (court.distance !== null && court.distance <= CHECK_IN_METRES);
-          const hereNow = <HereNowSummary count={court.hereNow} named={court.named} />;
-          return (
-            <li
-              key={court.id}
-              className={cn(
-                "relative p-3 transition-colors hover:bg-muted/50 has-[>a:active]:bg-muted",
-                court.checkedIn && "bg-primary/5 hover:bg-primary/10",
-              )}
-            >
-              {/* The link covers the whole row; the buttons sit above it. */}
-              <Link href={`/courts/${court.id}`} className="block after:absolute after:inset-0">
-                {court.checkedIn && <p className="text-xs font-medium text-primary">You&apos;re here</p>}
-                <div className="flex items-baseline justify-between gap-3">
-                  <p className="font-medium">{court.name}</p>
-                  {court.distance !== null && (
-                    <p className="shrink-0 text-sm text-muted-foreground tabular-nums">{formatDistance(court.distance)}</p>
-                  )}
-                </div>
-                <p className="text-sm text-muted-foreground">{court.address}</p>
-                <p className="text-sm text-muted-foreground">{courtFacts(court)}</p>
-              </Link>
-              {court.nextGame && (
-                <div className="mt-2 flex items-center justify-between gap-3">
-                  <p className="text-sm">
-                    Next Pickup Game: {formatCourtTime(court.nextGame.startsAt, court.timeZone)} ·{" "}
-                    {court.nextGame.spotsTaken}/{court.nextGame.maxPlayers} players
-                  </p>
-                  <GameActions game={court.nextGame} inline />
-                </div>
-              )}
-              {canCheckIn ? (
-                <CheckIn courtId={court.id} checkedIn={court.checkedIn} needsLocation={usesDeviceLocation}>
-                  {hereNow}
-                </CheckIn>
-              ) : (
-                court.hereNow > 0 && <div className="mt-2">{hereNow}</div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {/* First visit: hold the list until the location is known, so rows don't re-sort under the Player's finger. */}
+      {usesDeviceLocation && locationCookie === undefined ? <CourtsSkeleton /> : (
+        <ul className="divide-y rounded-lg border">
+          {/* The Court the Player is at comes first; the rest keep their order. */}
+          {courts.toSorted((a, b) => Number(b.checkedIn) - Number(a.checkedIn)).map((court) => {
+            // Check in only where it can work: within range, or anywhere for the Demo Player. Check out always.
+            const canCheckIn =
+              court.checkedIn || !usesDeviceLocation || (court.distance !== null && court.distance <= CHECK_IN_METRES);
+            const hereNow = <HereNowSummary count={court.hereNow} named={court.named} />;
+            return (
+              <li
+                key={court.id}
+                className={cn(
+                  "relative p-3 transition-colors hover:bg-muted/50 has-[>a:active]:bg-muted",
+                  court.checkedIn && "bg-primary/5 hover:bg-primary/10",
+                )}
+              >
+                {/* The link covers the whole row; the buttons sit above it. */}
+                <Link href={`/courts/${court.id}`} className="block after:absolute after:inset-0">
+                  {court.checkedIn && <p className="text-xs font-medium text-primary">You&apos;re here</p>}
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="font-medium">{court.name}</p>
+                    {court.distance !== null && (
+                      <p className="shrink-0 text-sm text-muted-foreground tabular-nums">{formatDistance(court.distance)}</p>
+                    )}
+                  </div>
+                  <p className="truncate text-sm text-muted-foreground">{court.address}</p>
+                  <p className="text-sm text-muted-foreground">{courtFacts(court)}</p>
+                </Link>
+                {court.nextGame && (
+                  <div className="mt-2 flex items-center justify-between gap-3">
+                    <div className="min-w-0 text-sm">
+                      <p className="text-xs text-muted-foreground">Next Pickup Game</p>
+                      <p className="font-medium">{formatCourtTime(court.nextGame.startsAt, court.timeZone)}</p>
+                      <SpotsLeft game={court.nextGame} />
+                    </div>
+                    <GameActions game={court.nextGame} inline />
+                  </div>
+                )}
+                {canCheckIn ? (
+                  <CheckIn courtId={court.id} checkedIn={court.checkedIn} needsLocation={usesDeviceLocation}>
+                    {hereNow}
+                  </CheckIn>
+                ) : (
+                  court.hereNow > 0 && <div className="mt-2">{hereNow}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </>
   );
 }

@@ -59,7 +59,7 @@ export function GameActions({ game, inline = false }: { game: Game; inline?: boo
   else if (game.spotsTaken >= game.maxPlayers) action = label("Game full");
   else
     action = (
-      <Button disabled={pending} onClick={() => run(joinGame)}>
+      <Button className={inline ? "h-10 px-4" : undefined} disabled={pending} onClick={() => run(joinGame)}>
         {pending ? "Joining…" : "Join"}
       </Button>
     );

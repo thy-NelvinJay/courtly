@@ -88,7 +88,7 @@ export function CheckIn({
       <div className="mt-2 flex items-center justify-between gap-3">
         {children}
         <Button
-          className="relative" // above a Court row's full-row link
+          className="relative h-10 px-4" // above a Court row's full-row link; thumb-sized
           variant={checkedIn ? "outline" : "default"}
           disabled={pending || locating || blocked}
           aria-describedby={note ? `${courtId}-check-in-note` : undefined}

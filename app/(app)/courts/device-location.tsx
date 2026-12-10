@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useState } from "react";
-import { LOCATION_COOKIE, toLocationCookie } from "./location-cookie";
+import { LOCATION_COOKIE, LOCATION_OFF, toLocationCookie } from "./location-cookie";
 
 /**
  * Reads the device's GPS once per visit and keeps it in a cookie so the server can sort
@@ -12,16 +12,14 @@ export function DeviceLocation({ current }: { current?: string }) {
   const router = useRouter();
   const [unavailable, setUnavailable] = useState(false);
 
-  const save = useEffectEvent((value?: string) => {
+  const save = useEffectEvent((value: string) => {
     if (value === current) return;
-    document.cookie = value
-      ? `${LOCATION_COOKIE}=${value}; path=/; samesite=lax; secure`
-      : `${LOCATION_COOKIE}=; path=/; max-age=0`;
+    document.cookie = `${LOCATION_COOKIE}=${value}; path=/; samesite=lax; secure`;
     router.refresh();
   });
   const fail = useEffectEvent(() => {
     setUnavailable(true);
-    save(undefined);
+    save(LOCATION_OFF); // ends the first visit's wait; the page then sorts by name
   });
 
   useEffect(() => {
@@ -30,7 +28,7 @@ export function DeviceLocation({ current }: { current?: string }) {
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => save(toLocationCookie(coords.latitude, coords.longitude)),
       () => fail(),
-      { maximumAge: 60_000, timeout: 10_000 },
+      { maximumAge: 60_000, timeout: 5_000 }, // the list waits for this on a first visit
     );
   }, []);
 
