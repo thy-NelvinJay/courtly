@@ -9,6 +9,7 @@ import { CheckIn } from "./check-in";
 import { CourtMap } from "./court-map";
 import { courtFacts } from "./court-facts";
 import { GameActions } from "./game-actions";
+import { SpotsLeft } from "./spots-left";
 import { formatCourtTime } from "./game-time";
 import { DeviceLocation } from "./device-location";
 import { fromLocationCookie, LOCATION_COOKIE } from "./location-cookie";
@@ -77,17 +78,6 @@ function HereNowSummary({ count, named }: { count: number; named: Player[] }) {
   );
 }
 
-/** "7 spots left", in amber once 2 or fewer remain. */
-function SpotsLeft({ game }: { game: { spotsTaken: number; maxPlayers: number } }) {
-  const left = game.maxPlayers - game.spotsTaken;
-  if (left <= 0) return null; // the row's action already says "Game full"
-  return (
-    <p className={cn("tabular-nums", left <= 2 ? "font-medium text-amber-600 dark:text-amber-400" : "text-muted-foreground")}>
-      {left} {left === 1 ? "spot" : "spots"} left
-    </p>
-  );
-}
-
 const formatDistance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
 
 async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchParams">) {
@@ -143,7 +133,7 @@ async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchPar
                     <div className="min-w-0 text-sm">
                       <p className="text-xs text-muted-foreground">Next Pickup Game</p>
                       <p className="font-medium">{formatCourtTime(court.nextGame.startsAt, court.timeZone)}</p>
-                      <SpotsLeft game={court.nextGame} />
+                      <p><SpotsLeft game={court.nextGame} /></p>
                     </div>
                     <GameActions game={court.nextGame} inline />
                   </div>

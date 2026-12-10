@@ -38,15 +38,21 @@ export function GameActions({ game, inline = false }: { game: Game; inline?: boo
     action = inline
       ? label("Hosting")
       : (
-          <Button
-            variant="destructive"
-            disabled={pending}
-            onClick={() => {
-              if (confirm("Cancel this Pickup Game for everyone?")) run(cancelGame);
-            }}
-          >
-            {pending ? "Cancelling…" : "Cancel"}
-          </Button>
+          // Destructive, so quiet: a small text button under the label rather than a big red one.
+          <>
+            {label("Hosting")}
+            <Button
+              variant="ghost"
+              size="xs"
+              className="text-destructive hover:text-destructive"
+              disabled={pending}
+              onClick={() => {
+                if (confirm("Cancel this Pickup Game for everyone?")) run(cancelGame);
+              }}
+            >
+              {pending ? "Cancelling…" : "Cancel game"}
+            </Button>
+          </>
         );
   else if (game.joined)
     action = inline

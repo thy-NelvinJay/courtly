@@ -8,6 +8,8 @@ import { CheckIn } from "../check-in";
 import { courtFacts } from "../court-facts";
 import { GameActions } from "../game-actions";
 import { formatCourtTime } from "../game-time";
+import { SpotsLeft } from "../spots-left";
+import { cn } from "@/lib/utils";
 import { CreateGameForm } from "./create-game-form";
 
 export default function CourtPage({ params }: { params: Promise<{ courtId: string }> }) {
@@ -26,6 +28,25 @@ export default function CourtPage({ params }: { params: Promise<{ courtId: strin
   );
 }
 
+/**
+ * The create form's defaults: the next full hour, Court-local.
+ * shortcut: rounds in UTC, so zones off by a half hour get a :30 start; round in the Court's zone if one is ever seeded.
+ */
+function nextFullHour(timeZone: string) {
+  const at = new Date((Math.floor(Date.now() / 3600_000) + 1) * 3600_000);
+  const part = (type: string) => parts.find((p) => p.type === type)!.value;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  return { defaultDate: `${part("year")}-${part("month")}-${part("day")}`, defaultTime: `${part("hour")}:${part("minute")}` };
+}
+
 async function CourtDetail({ courtId }: { courtId: string }) {
   const viewer = await requireViewer();
   const page = await courtly((c) => c.courtPage(viewer, courtId, new Date()));
@@ -37,6 +58,14 @@ async function CourtDetail({ courtId }: { courtId: string }) {
       <h1 className="text-2xl font-semibold">{court.name}</h1>
       <p className="text-sm text-muted-foreground">{court.address}</p>
       <p className="text-sm text-muted-foreground">{courtFacts(court)}</p>
+      <a
+        href={`https://www.google.com/maps/dir/?api=1&destination=${court.lat},${court.lng}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-1 inline-block text-sm font-medium underline-offset-2 hover:underline"
+      >
+        Directions ↗
+      </a>
 
       <section className="mt-6">
         <h2 className="mb-2 font-semibold">{court.hereNow} here now</h2>
@@ -59,7 +88,7 @@ async function CourtDetail({ courtId }: { courtId: string }) {
         {games.length === 0 && <p className="text-sm text-muted-foreground">No Pickup Games coming up.</p>}
         <ul className="space-y-3">
           {games.map((g) => (
-            <li key={g.id} className="rounded-lg border p-3">
+            <li key={g.id} className={cn("rounded-lg border p-3", g.joined && !g.cancelled && "border-primary/40 bg-primary/5")}>
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-medium">
@@ -71,7 +100,7 @@ async function CourtDetail({ courtId }: { courtId: string }) {
                     )}
                   </p>
                   <p className="text-sm text-muted-foreground">
-                    {g.spotsTaken}/{g.maxPlayers} players
+                    {g.cancelled ? `${g.spotsTaken}/${g.maxPlayers} players` : <SpotsLeft game={g} />}
                     {g.skillLevel && <span className="capitalize"> · {g.skillLevel}</span>}
                   </p>
                 </div>
@@ -85,6 +114,7 @@ async function CourtDetail({ courtId }: { courtId: string }) {
                       {p.displayName}
                     </Link>
                     {p.isHost && <span className="text-muted-foreground">(Host)</span>}
+                    {p.id === viewer.id && <span className="text-muted-foreground">(you)</span>}
                   </li>
                 ))}
               </ul>
@@ -98,6 +128,7 @@ async function CourtDetail({ courtId }: { courtId: string }) {
             timeZone={court.timeZone}
             minDate={newGameDates.min}
             maxDate={newGameDates.max}
+            {...nextFullHour(court.timeZone)}
           />
         </details>
       </section>
@@ -105,7 +136,14 @@ async function CourtDetail({ courtId }: { courtId: string }) {
       {/* Always just above the bottom tabs: 57px is their height (see tabs.tsx). */}
       <div className="fixed inset-x-0 bottom-[calc(57px_+_env(safe-area-inset-bottom))] mx-auto max-w-md border-t bg-background px-4 pb-3">
         <CheckIn courtId={court.id} checkedIn={court.checkedIn} needsLocation={usesDeviceLocation}>
-          <p className="min-w-0 truncate text-sm font-medium">{court.name}</p>
+          {court.checkedIn ? (
+            <p className="flex min-w-0 items-center gap-2 text-sm font-medium">
+              <span aria-hidden className="size-2 shrink-0 rounded-full bg-green-500" />
+              You&apos;re here
+            </p>
+          ) : (
+            <p className="min-w-0 truncate text-sm text-muted-foreground">Check in when you arrive</p>
+          )}
         </CheckIn>
       </div>
     </div>
