@@ -74,7 +74,7 @@ export async function PlayerProfile({ viewer, playerId }: { viewer: Viewer; play
         ))}
       </ul>
       <h2 className="mt-6 mb-1 font-semibold">Recent Activity</h2>
-      <ActivityList first={activity} playerId={playerId} />
+      <ActivityList first={activity} playerId={playerId} preview={5} />
     </>
   );
 }

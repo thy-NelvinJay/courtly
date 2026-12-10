@@ -53,28 +53,38 @@ function ActivityItem({ activity: a }: { activity: Activity }) {
   );
 }
 
-/** Activity newest first, with "Load more"; `playerId` limits it to one Player. */
-export function ActivityList({ first, playerId }: { first: ActivityPage; playerId?: string }) {
+/**
+ * Activity newest first, with "Load more"; `playerId` limits it to one Player. `preview` shows only
+ * that many at first, with "Show more" for the rest.
+ */
+export function ActivityList({ first, playerId, preview }: { first: ActivityPage; playerId?: string; preview?: number }) {
   const [more, setMore] = useState<ActivityPage[]>([]);
   const [shown, setShown] = useState(first);
+  const [expanded, setExpanded] = useState(false);
   // Revisited tabs stay mounted (Cache Components keeps their state), so a fresh first page drops the loaded ones.
   if (shown !== first) {
     setShown(first);
     setMore([]);
+    setExpanded(false);
   }
   const [pending, startTransition] = useTransition();
   const pages = [first, ...more];
   const activities = pages.flatMap((p) => p.activities);
   const cursor = pages.at(-1)!.nextCursor;
   if (activities.length === 0) return <p className="text-sm text-muted-foreground">No Activity yet.</p>;
+  const collapsed = !expanded && preview !== undefined && (activities.length > preview || !!cursor);
   return (
     <>
       <ul className="divide-y">
-        {activities.map((a) => (
+        {(collapsed ? activities.slice(0, preview) : activities).map((a) => (
           <ActivityItem key={a.id} activity={a} />
         ))}
       </ul>
-      {cursor && (
+      {collapsed ? (
+        <Button variant="outline" className="mt-3 w-full" onClick={() => setExpanded(true)}>
+          Show more
+        </Button>
+      ) : cursor && (
         <Button
           variant="outline"
           className="mt-3 w-full"
