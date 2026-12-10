@@ -4,21 +4,39 @@ import { Suspense } from "react";
 import { Avatar } from "@/components/avatar";
 import { courtly, requireViewer } from "@/lib/courtly";
 import type { Player } from "@/lib/core";
+import { cn } from "@/lib/utils";
 import { CheckIn } from "./check-in";
+import { CourtMap } from "./court-map";
 import { courtFacts } from "./court-facts";
 import { GameActions } from "./game-actions";
 import { formatCourtTime } from "./game-time";
 import { DeviceLocation } from "./device-location";
 import { fromLocationCookie, LOCATION_COOKIE } from "./location-cookie";
 
-export default function CourtsPage() {
+export default function CourtsPage({ searchParams }: PageProps<"/courts">) {
   return (
     <>
       <h1 className="mb-4 text-2xl font-semibold">Courts</h1>
       <Suspense fallback={<p className="text-muted-foreground">Loading Courts…</p>}>
-        <CourtList />
+        <CourtList searchParams={searchParams} />
       </Suspense>
     </>
+  );
+}
+
+/** List (the default) or Map. */
+function ViewToggle({ map }: { map: boolean }) {
+  const tab = (active: boolean) =>
+    cn("flex-1 rounded-md py-1 text-center text-sm font-medium", active ? "bg-background shadow-sm" : "text-muted-foreground");
+  return (
+    <nav aria-label="Courts view" className="mb-3 flex rounded-lg bg-muted p-1">
+      <Link href="/courts" replace className={tab(!map)} aria-current={!map ? "page" : undefined}>
+        List
+      </Link>
+      <Link href="/courts?view=map" replace className={tab(map)} aria-current={map ? "page" : undefined}>
+        Map
+      </Link>
+    </nav>
   );
 }
 
@@ -43,15 +61,24 @@ function HereNowSummary({ count, named }: { count: number; named: Player[] }) {
 
 const formatDistance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
 
-async function CourtList() {
+async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchParams">) {
+  const map = (await searchParams).view === "map";
   const viewer = await requireViewer();
   const locationCookie = (await cookies()).get(LOCATION_COOKIE)?.value;
   const { courts, usesDeviceLocation } = await courtly((c) =>
     c.courtsOverview(viewer, fromLocationCookie(locationCookie), new Date()),
   );
   if (courts.length === 0) return <p className="text-muted-foreground">No Courts yet.</p>;
+  if (map)
+    return (
+      <>
+        <ViewToggle map />
+        <CourtMap courts={courts} />
+      </>
+    );
   return (
     <>
+      <ViewToggle map={false} />
       {usesDeviceLocation && <DeviceLocation current={locationCookie} />}
       <ul className="divide-y rounded-lg border">
         {courts.map((court) => (
