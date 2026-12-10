@@ -126,6 +126,25 @@
   }
   html {
     @apply font-sans;
+    /* No grey flash on tap; buttons and tabs give their own :active feedback. */
+    -webkit-tap-highlight-color: transparent;
+    /* No font inflation when a phone turns sideways. */
+    -webkit-text-size-adjust: 100%;
+  }
+  /* Taps fire at once: these never double-tap-zoom. */
+  a,
+  button,
+  summary,
+  label,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+  /* Long-pressing a control doesn't select its label. */
+  button,
+  summary,
+  [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
   }
 }
 /* The map's Court preview sits above every pin (pins with Players are raised, see court-map.tsx). */
@@ -141,6 +160,20 @@
 }
 
 /* Map pins drop in once when the map opens (delay set per pin); off with reduced motion. */
+/* The landing page's one-time entrance, rising `--rise` (8px unless set); `fade` stands in under reduced motion. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--rise, 8px));
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes pin-in {
   from {
     opacity: 0;

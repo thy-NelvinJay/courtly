@@ -28,7 +28,7 @@ export function TabBar({ pathname }: { pathname: string }) {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex flex-col items-center gap-1 py-2 text-xs",
+                  "flex flex-col items-center gap-1 py-2 text-xs select-none [-webkit-touch-callout:none] transition-transform duration-100 ease-out active:scale-95",
                   active ? "text-foreground" : "text-muted-foreground",
                 )}
               >
