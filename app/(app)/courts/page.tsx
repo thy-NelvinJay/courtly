@@ -6,6 +6,7 @@ import { courtly, requireViewer } from "@/lib/courtly";
 import { CHECK_IN_METRES, type Player } from "@/lib/core";
 import { cn } from "@/lib/utils";
 import { CheckIn } from "./check-in";
+import { CourtPhotos } from "./court-photos";
 import { CourtMap } from "./court-map";
 import { courtFacts } from "./court-facts";
 import { GameActions } from "./game-actions";
@@ -101,7 +102,7 @@ async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchPar
       {usesDeviceLocation && <DeviceLocation current={locationCookie} />}
       {/* First visit: hold the list until the location is known, so rows don't re-sort under the Player's finger. */}
       {usesDeviceLocation && locationCookie === undefined ? <CourtsSkeleton /> : (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y overflow-hidden rounded-lg border md:relative md:left-1/2 md:grid md:w-[calc(100vw-2rem)] md:max-w-6xl md:-translate-x-1/2 md:grid-cols-2 md:gap-4 md:divide-y-0 md:overflow-visible md:border-0 lg:grid-cols-3">
           {/* The Court the Player is at comes first; the rest keep their order. */}
           {courts.toSorted((a, b) => Number(b.checkedIn) - Number(a.checkedIn)).map((court) => {
             // Check in only where it can work: within range, or anywhere for the Demo Player. Check out always.
@@ -112,12 +113,13 @@ async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchPar
               <li
                 key={court.id}
                 className={cn(
-                  "relative p-3 transition-colors hover:bg-muted/50 has-[>a:active]:bg-muted",
+                  "relative p-3 transition-colors hover:bg-muted/50 has-[>a:active]:bg-muted md:flex md:flex-col md:overflow-hidden md:rounded-lg md:border",
                   court.checkedIn && "bg-primary/5 hover:bg-primary/10",
                 )}
               >
                 {/* The link covers the whole row; the buttons sit above it. */}
                 <Link href={`/courts/${court.id}`} className="block after:absolute after:inset-0">
+                  <CourtPhotos courtId={court.id} className="-mx-3 -mt-3 mb-3 h-40 md:h-44" />
                   {court.checkedIn && <p className="text-xs font-medium text-primary">You&apos;re here</p>}
                   <div className="flex items-baseline justify-between gap-3">
                     <p className="font-medium">{court.name}</p>
@@ -138,13 +140,16 @@ async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchPar
                     <GameActions game={court.nextGame} inline />
                   </div>
                 )}
-                {canCheckIn ? (
-                  <CheckIn courtId={court.id} checkedIn={court.checkedIn} needsLocation={usesDeviceLocation}>
-                    {hereNow}
-                  </CheckIn>
-                ) : (
-                  court.hereNow > 0 && <div className="mt-2">{hereNow}</div>
-                )}
+                {/* On a tile, Check in sits at the bottom so tiles in a row line up. */}
+                <div className="md:mt-auto">
+                  {canCheckIn ? (
+                    <CheckIn courtId={court.id} checkedIn={court.checkedIn} needsLocation={usesDeviceLocation}>
+                      {hereNow}
+                    </CheckIn>
+                  ) : (
+                    court.hereNow > 0 && <div className="mt-2">{hereNow}</div>
+                  )}
+                </div>
               </li>
             );
           })}
