@@ -11,12 +11,13 @@ const mapLib = import("maplibre-gl").then((m) => {
   return m;
 });
 
-/** Courts as pins; a pin opens its Court page. OpenFreeMap adds its own attribution. */
+/** Courts as named pins; a pin opens its Court page. OpenFreeMap adds its own attribution. */
 export function CourtMap({ courts }: { courts: Pick<Court, "id" | "name" | "lat" | "lng">[] }) {
   const lngs = courts.map((c) => c.lng);
   const lats = courts.map((c) => c.lat);
   return (
-    <div className="overflow-hidden rounded-lg border">
+    // On wide screens the map breaks out of the narrow column, up to 72rem, centred.
+    <div className="overflow-hidden rounded-lg border md:relative md:left-1/2 md:w-[calc(100vw-2rem)] md:max-w-6xl md:-translate-x-1/2">
       <Map
         mapLib={mapLib}
         style={{ height: "70dvh" }}
@@ -28,12 +29,13 @@ export function CourtMap({ courts }: { courts: Pick<Court, "id" | "name" | "lat"
       >
         {courts.map((c) => (
           <Marker key={c.id} longitude={c.lng} latitude={c.lat} anchor="bottom">
-            <Link
-              href={`/courts/${c.id}`}
-              aria-label={c.name}
-              title={c.name}
-              className="block size-6 rounded-full rounded-br-none border-2 border-background bg-primary shadow rotate-45"
-            />
+            <Link href={`/courts/${c.id}`} className="relative block">
+              <span aria-hidden className="block size-6 rotate-45 rounded-full rounded-br-none border-2 border-background bg-primary shadow" />
+              {/* Positioned out of flow, so the pin's tip stays on the Court. */}
+              <span className="absolute top-full left-1/2 mt-2 w-max max-w-32 -translate-x-1/2 rounded bg-background/90 px-1 text-center text-xs leading-tight font-medium shadow">
+                {c.name}
+              </span>
+            </Link>
           </Marker>
         ))}
       </Map>
