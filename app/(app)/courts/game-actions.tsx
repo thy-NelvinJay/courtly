@@ -1,8 +1,10 @@
 "use client";
 
+import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { useState, useTransition } from "react";
 import { cancelGame, joinGame, leaveGame } from "@/app/actions";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { Game, GameError, GameResult } from "@/lib/core";
 import { toastEarned } from "../toast-earned";
 
@@ -41,17 +43,7 @@ export function GameActions({ game, inline = false }: { game: Game; inline?: boo
           // Destructive, so quiet: a small text button under the label rather than a big red one.
           <>
             {label("Hosting")}
-            <Button
-              variant="ghost"
-              size="xs"
-              className="text-destructive hover:text-destructive"
-              disabled={pending}
-              onClick={() => {
-                if (confirm("Cancel this Pickup Game for everyone?")) run(cancelGame);
-              }}
-            >
-              {pending ? "Cancelling…" : "Cancel game"}
-            </Button>
+            <CancelDialog pending={pending} onConfirm={() => run(cancelGame)} />
           </>
         );
   else if (game.joined)
@@ -79,5 +71,37 @@ export function GameActions({ game, inline = false }: { game: Game; inline?: boo
         {error}
       </p>
     </div>
+  );
+}
+
+/** "Cancel game" and its confirm dialog; the dialog scales in from slightly smaller, centred, and leaves faster than it arrives. */
+function CancelDialog({ pending, onConfirm }: { pending: boolean; onConfirm: () => void }) {
+  return (
+    <AlertDialog.Root>
+      <AlertDialog.Trigger
+        className={cn(buttonVariants({ variant: "ghost", size: "xs" }), "text-destructive hover:text-destructive")}
+        disabled={pending}
+      >
+        {pending ? "Cancelling…" : "Cancel game"}
+      </AlertDialog.Trigger>
+      <AlertDialog.Portal>
+        <AlertDialog.Backdrop className="fixed inset-0 min-h-dvh bg-black/40 transition-opacity duration-200 ease-out data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute" />
+        <AlertDialog.Popup className="fixed top-1/2 left-1/2 w-sm max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-background p-5 shadow-lg transition-[scale,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-ending-style:scale-[0.97] data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:scale-[0.95] data-starting-style:opacity-0 motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100">
+          <AlertDialog.Title className="text-base font-semibold">Cancel this Pickup Game?</AlertDialog.Title>
+          <AlertDialog.Description className="mt-1 text-sm text-muted-foreground">
+            It&apos;s called off for everyone who joined. You can&apos;t undo this.
+          </AlertDialog.Description>
+          <div className="mt-5 flex justify-end gap-2">
+            <AlertDialog.Close className={cn(buttonVariants({ variant: "outline" }), "h-10 px-4")}>Keep it</AlertDialog.Close>
+            <AlertDialog.Close
+              className={cn(buttonVariants(), "h-10 bg-destructive px-4 text-white hover:bg-destructive/90")}
+              onClick={onConfirm}
+            >
+              Cancel game
+            </AlertDialog.Close>
+          </div>
+        </AlertDialog.Popup>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
   );
 }
