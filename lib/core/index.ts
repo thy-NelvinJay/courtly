@@ -98,9 +98,10 @@ export type Achievement = { key: string; name: string; description: string };
 
 /**
  * An Achievement as shown on a profile: `earnedAt` is when it was awarded (null if not yet), and
- * `progress` the Player's count toward it, such as "7/10 Check-ins".
+ * `progress` the Player's count toward it, such as "7/10 Check-ins"; `count` (capped at `target`)
+ * and `target` are the same in numbers.
  */
-export type AchievementProgress = Achievement & { earnedAt: string | null; progress: string };
+export type AchievementProgress = Achievement & { earnedAt: string | null; progress: string; count: number; target: number };
 
 /** A seeded Player's profile, written once by the seed and never refreshed. */
 export type SeededPlayer = { id: string; displayName: string; position?: Position; skill?: SkillLevel; homeCourtId?: string };
@@ -743,11 +744,16 @@ export function createCore(deps: Deps) {
   /** The full Achievement catalogue for one Player, in catalogue order. */
   async function achievementsOf(playerId: string): Promise<AchievementProgress[]> {
     const [earned, counts] = await Promise.all([earnedRows(playerId), countsOf(playerId)]);
-    return ACHIEVEMENTS.map((a) => ({
-      ...toAchievement(a),
-      earnedAt: earned.find((r) => r.achievementKey === a.key)?.$createdAt ?? null,
-      progress: `${Math.min(counts[a.count], a.target)}/${a.target} ${COUNT_UNITS[a.count]}`,
-    }));
+    return ACHIEVEMENTS.map((a) => {
+      const count = Math.min(counts[a.count], a.target);
+      return {
+        ...toAchievement(a),
+        earnedAt: earned.find((r) => r.achievementKey === a.key)?.$createdAt ?? null,
+        progress: `${count}/${a.target} ${COUNT_UNITS[a.count]}`,
+        count,
+        target: a.target,
+      };
+    });
   }
 
   /** Looks up who's here now at a Court, as `viewer` sees it; `onlyAt` limits the read to one Court. */

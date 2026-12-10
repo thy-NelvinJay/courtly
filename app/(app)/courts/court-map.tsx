@@ -9,7 +9,7 @@ import { Map, type MapRef, Marker, NavigationControl, Popup } from "react-map-gl
 import { buttonVariants } from "@/components/ui/button";
 import type { Location, NearbyCourt } from "@/lib/core";
 import { cn } from "@/lib/utils";
-import { photosOf } from "./court-photos";
+import { photosOf } from "./photos";
 import { formatCourtTime } from "./game-time";
 import { SpotsLeft } from "./spots-left";
 

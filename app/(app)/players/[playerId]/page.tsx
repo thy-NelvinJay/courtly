@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { requireViewer } from "@/lib/courtly";
-import { PlayerProfile } from "../../player-profile";
+import { PlayerProfile, ProfileSkeleton } from "../../player-profile";
 
 /** Another Player's profile, read-only; the viewer's own is the Profile tab. */
 export default function PlayerPage({ params }: { params: Promise<{ playerId: string }> }) {
   return (
-    <Suspense fallback={<p className="text-muted-foreground">Loading profile…</p>}>
+    <Suspense fallback={<ProfileSkeleton />}>
       {params.then(({ playerId }) => (
         <OtherPlayer playerId={playerId} />
       ))}

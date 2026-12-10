@@ -9,7 +9,7 @@ import { Avatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import type { Activity, ActivityPage } from "@/lib/core";
 import { cn } from "@/lib/utils";
-import { photosOf } from "./courts/court-photos";
+import { photosOf } from "./courts/photos";
 import { formatCourtTime } from "./courts/game-time";
 
 const VERB = { "check-in": "checked in at", created: "created a Pickup Game at", joined: "joined a Pickup Game at" };

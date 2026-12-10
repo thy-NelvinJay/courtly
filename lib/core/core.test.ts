@@ -917,7 +917,10 @@ describe("Achievements", () => {
       description: "Checked in for the first time",
       earnedAt: firstBucket?.at,
       progress: "1/1 Check-ins",
+      count: 1,
+      target: 1,
     });
+    expect(catalogue[1]).toMatchObject({ count: 7, target: 10 });
   });
 });
 
