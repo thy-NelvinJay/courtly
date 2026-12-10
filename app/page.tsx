@@ -40,36 +40,15 @@ export default function Landing() {
   return (
     <main className="relative isolate flex flex-1 flex-col text-white">
       <CourtVideo />
-      <div className="mx-auto grid w-full max-w-5xl flex-1 gap-10 pt-[22svh] pr-[max(1.5rem,env(safe-area-inset-right))] pb-10 pl-[max(1.5rem,env(safe-area-inset-left))] md:grid-cols-[1fr_24rem] md:items-center md:gap-16 md:pr-[max(2.5rem,env(safe-area-inset-right))] md:pl-[max(2.5rem,env(safe-area-inset-left))] md:py-16">
-        <div className="space-y-8">
-          <div className={title.className} style={title.style}>
-            <h1 className="text-6xl font-semibold tracking-tight md:text-7xl">Courtly</h1>
-            <p className="mt-2 text-lg text-white/80 md:text-xl">Pickup basketball, without the guesswork.</p>
-          </div>
-          <ul className="space-y-4">
-            {FEATURES.map(({ Icon, colour, title, text }, i) => {
-              const row = enter(FEATURE_DELAYS[i], 6, 450);
-              return (
-                <li key={title} className={cn("flex items-center gap-3", row.className)} style={row.style}>
-                  <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full shadow-lg", colour)}>
-                    <Icon className="size-5" aria-hidden />
-                  </span>
-                  <span>
-                    <span className="block font-medium">{title}</span>
-                    <span className="block text-sm text-white/70">{text}</span>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          <div className={cn("max-w-xs md:-rotate-2", preview.className)} style={preview.style}>
-            <CourtPreview />
-          </div>
+      <div className="mx-auto grid w-full max-w-5xl flex-1 gap-10 pt-[22svh] pr-[max(1.5rem,env(safe-area-inset-right))] pb-10 pl-[max(1.5rem,env(safe-area-inset-left))] md:grid-cols-[1fr_24rem] md:content-center md:gap-x-16 md:gap-y-8 md:pr-[max(2.5rem,env(safe-area-inset-right))] md:pl-[max(2.5rem,env(safe-area-inset-left))] md:py-16">
+        <div className={cn("md:col-start-1 md:row-start-1", title.className)} style={title.style}>
+          <h1 className="text-6xl font-semibold tracking-tight md:text-7xl">Courtly</h1>
+          <p className="mt-2 text-lg text-white/80 md:text-xl">Pickup basketball, without the guesswork.</p>
         </div>
-
+        {/* Phones read top to bottom, so the sign-in panel comes right after the title; wide screens put it in its own column. */}
         <section
           aria-label="Get started"
-          className={cn("space-y-6 rounded-2xl bg-background/95 p-6 text-foreground shadow-2xl backdrop-blur", panel.className)}
+          className={cn("space-y-6 rounded-2xl md:col-start-2 md:row-span-3 md:row-start-1 md:self-center bg-background/95 p-6 text-foreground shadow-2xl backdrop-blur", panel.className)}
           style={panel.style}
         >
           <form action={tryDemo} className="space-y-2">
@@ -108,6 +87,25 @@ export default function Landing() {
             <span>Built with Next.js and Appwrite</span>
           </footer>
         </section>
+        <ul className="space-y-4 md:col-start-1 md:row-start-2">
+          {FEATURES.map(({ Icon, colour, title, text }, i) => {
+            const row = enter(FEATURE_DELAYS[i], 6, 450);
+            return (
+              <li key={title} className={cn("flex items-center gap-3", row.className)} style={row.style}>
+                <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full shadow-lg", colour)}>
+                  <Icon className="size-5" aria-hidden />
+                </span>
+                <span>
+                  <span className="block font-medium">{title}</span>
+                  <span className="block text-sm text-white/70">{text}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        <div className={cn("max-w-xs md:col-start-1 md:row-start-3 md:-rotate-2", preview.className)} style={preview.style}>
+          <CourtPreview />
+        </div>
       </div>
     </main>
   );
