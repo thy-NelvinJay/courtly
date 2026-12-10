@@ -130,7 +130,7 @@ async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchPar
               >
                 {/* The link covers the whole row; the buttons sit above it. */}
                 <Link href={`/courts/${court.id}`} className="block after:absolute after:inset-0">
-                  <CourtPhotos courtId={court.id} className="-mx-3 -mt-3 mb-3 h-40 md:h-44" />
+                  <CourtPhotos courtId={court.id} className="-mx-3 -mt-3 mb-3 h-32 md:h-44" />
                   {court.checkedIn && <p className="text-xs font-medium text-primary">You&apos;re here</p>}
                   <div className="flex items-baseline justify-between gap-3">
                     <p className="font-medium">{court.name}</p>

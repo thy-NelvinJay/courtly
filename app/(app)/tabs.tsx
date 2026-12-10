@@ -18,7 +18,8 @@ export function Tabs() {
 /** The bottom tabs; `pathname` picks the active one. 57px tall: the Court page's Check in bar sits on top. */
 export function TabBar({ pathname }: { pathname: string }) {
   return (
-    <nav className="fixed inset-x-0 bottom-0 border-t bg-background pb-[env(safe-area-inset-bottom)]">
+    // z-20: above the Feed's sticky day headers (z-10) and the map's controls as they scroll beneath.
+    <nav className="fixed inset-x-0 bottom-0 z-20 border-t bg-background pb-[env(safe-area-inset-bottom)]">
       <ul className="mx-auto flex max-w-md">
         {TABS.map(({ href, label, Icon }) => {
           const active = pathname.startsWith(href);

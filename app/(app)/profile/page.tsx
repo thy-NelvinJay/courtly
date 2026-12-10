@@ -6,10 +6,18 @@ import { PlayerProfile, ProfileSkeleton } from "../player-profile";
 
 export default function ProfilePage() {
   return (
+    <Suspense fallback={<ProfileSkeleton />}>
+      <OwnProfile />
+    </Suspense>
+  );
+}
+
+// Sign out streams in with the profile: under the shorter skeleton it showed early, then jumped down.
+async function OwnProfile() {
+  const viewer = await requireViewer();
+  return (
     <>
-      <Suspense fallback={<ProfileSkeleton />}>
-        <OwnProfile />
-      </Suspense>
+      <PlayerProfile viewer={viewer} playerId={viewer.id} />
       <form action={signOut} className="mt-8">
         <SubmitButton variant="outline" pendingLabel="Signing out…">
           Sign out
@@ -17,9 +25,4 @@ export default function ProfilePage() {
       </form>
     </>
   );
-}
-
-async function OwnProfile() {
-  const viewer = await requireViewer();
-  return <PlayerProfile viewer={viewer} playerId={viewer.id} />;
 }

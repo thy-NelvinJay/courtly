@@ -131,6 +131,11 @@
     /* No font inflation when a phone turns sideways. */
     -webkit-text-size-adjust: 100%;
   }
+  /* Signed-in pages keep the scrollbar's space, so a short page (or its skeleton) and a long one
+     centre the column and tab bar at the same x. Not the Landing: its video would get a white strip. */
+  html:has([data-app-shell]) {
+    scrollbar-gutter: stable;
+  }
   /* Taps fire at once: these never double-tap-zoom. */
   a,
   button,

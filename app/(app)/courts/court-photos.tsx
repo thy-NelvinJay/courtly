@@ -24,7 +24,8 @@ export function CourtPhotos({ courtId, className }: { courtId: string; className
     let timer: ReturnType<typeof setInterval> | undefined;
     const go = () => {
       const next = (Math.round(el.scrollLeft / el.clientWidth) + 1) % photos.length;
-      el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
+      // To the photo's own edge: a whole-number clientWidth drifts off a fractional-width tile.
+      el.scrollTo({ left: (el.children[next] as HTMLElement).offsetLeft, behavior: "smooth" });
     };
     const start = () => {
       go(); // move at once, so the hover visibly does something
