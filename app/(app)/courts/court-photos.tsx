@@ -9,16 +9,17 @@ const HOVER_STEP_MS = 1500;
 
 /**
  * A Court's photos: swipe on a phone; on a desktop they advance while the mouse is over the
- * Court's row or tile. Decorative, so hidden from screen readers; the row's link names the Court.
+ * Court's row or tile (or the photos, on the Court page). Decorative, so hidden from screen readers;
+ * the row's link names the Court. `eager` loads the first photo at once, for a photo above the fold.
  */
-export function CourtPhotos({ courtId, className }: { courtId: string; className?: string }) {
+export function CourtPhotos({ courtId, className, eager = false }: { courtId: string; className?: string; eager?: boolean }) {
   const photos = photosOf(courtId);
   const strip = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(0);
 
   useEffect(() => {
     const el = strip.current;
-    const tile = el?.closest("li");
+    const tile = el?.closest("li") ?? el?.parentElement;
     if (!el || !tile || !matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -49,9 +50,9 @@ export function CourtPhotos({ courtId, className }: { courtId: string; className
         onScroll={(e) => setShown(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
         className="flex h-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {photos.map((src) => (
+        {photos.map((src, i) => (
           <div key={src} className="relative h-full w-full shrink-0 snap-start">
-            <Image src={src} alt="" fill sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw" className="object-cover" />
+            <Image src={src} alt="" fill loading={eager && i === 0 ? "eager" : undefined} sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw" className="object-cover" />
           </div>
         ))}
       </div>

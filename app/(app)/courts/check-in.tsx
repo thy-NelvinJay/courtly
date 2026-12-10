@@ -1,8 +1,10 @@
 "use client";
 
+import { MapPin } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 import { checkIn, checkOut } from "@/app/actions";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { Reading } from "@/lib/core";
 import { toastEarned } from "../toast-earned";
 
@@ -20,11 +22,14 @@ export function CheckIn({
   courtId,
   checkedIn,
   needsLocation,
+  className,
   children,
 }: {
   courtId: string;
   checkedIn: boolean;
   needsLocation: boolean;
+  /** For the button, e.g. the Court page's orange. */
+  className?: string;
   children: React.ReactNode;
 }) {
   const [pending, startTransition] = useTransition();
@@ -88,12 +93,13 @@ export function CheckIn({
       <div className="mt-2 flex items-center justify-between gap-3">
         {children}
         <Button
-          className="relative h-10 px-4" // above a Court row's full-row link; thumb-sized
+          className={cn("relative h-10 px-4", className)} // above a Court row's full-row link; thumb-sized
           variant={checkedIn ? "outline" : "default"}
           disabled={pending || locating || blocked}
           aria-describedby={note ? `${courtId}-check-in-note` : undefined}
           onClick={onClick}
         >
+          {label === "Check in" && <MapPin aria-hidden />}
           {label}
         </Button>
       </div>
