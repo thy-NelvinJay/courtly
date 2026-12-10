@@ -86,7 +86,7 @@ export async function PlayerProfile({ viewer, playerId }: { viewer: Viewer; play
       <h2 className="mt-6 mb-2 font-semibold">
         Achievements <span className="text-sm font-normal text-muted-foreground tabular-nums">{earned} of {achievements.length}</span>
       </h2>
-      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <ul className="grid grid-cols-3 gap-x-2 gap-y-5 py-2">
         {achievements.toSorted(byEarnedThenClosest).map((a) => (
           <AchievementTile key={a.key} achievement={a} />
         ))}
@@ -105,9 +105,9 @@ export function ProfileSkeleton() {
       <div className="relative -mt-10 size-20 rounded-full bg-muted ring-4 ring-background" />
       <div className="mt-3 h-7 w-1/2 animate-pulse rounded bg-muted" />
       <div className="mt-2 h-4 w-1/3 animate-pulse rounded bg-muted" />
-      <div className="mt-8 grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="mt-8 grid grid-cols-3 gap-x-2 gap-y-12 py-2">
         {[0, 1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="h-36 animate-pulse rounded-lg bg-muted" />
+          <div key={i} className="mx-auto size-20 animate-pulse rounded-full bg-muted" />
         ))}
       </div>
     </div>
