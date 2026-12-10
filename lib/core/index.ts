@@ -210,7 +210,7 @@ const WORLD_MAX_AGE_MS = HOUR_MS;
 
 const CHECK_IN_HOURS = 2;
 /** Both the furthest a Player may be from the Court and the worst GPS accuracy accepted. */
-const CHECK_IN_METRES = 200;
+export const CHECK_IN_METRES = 200;
 
 /** A Pickup Game is "on now" for this long after it starts, then past. */
 const GAME_HOURS = 2;
