@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
+import { PinMark } from "@/components/logo";
 import { cn } from "@/lib/utils";
 import { signInWithGoogle, tryDemo } from "./actions";
 import { CourtVideo } from "./court-video";
@@ -42,7 +43,10 @@ export default function Landing() {
       <CourtVideo />
       <div className="mx-auto grid w-full max-w-5xl flex-1 gap-10 pt-[22svh] pr-[max(1.5rem,env(safe-area-inset-right))] pb-10 pl-[max(1.5rem,env(safe-area-inset-left))] md:grid-cols-[1fr_24rem] md:content-center md:gap-x-16 md:gap-y-8 md:pr-[max(2.5rem,env(safe-area-inset-right))] md:pl-[max(2.5rem,env(safe-area-inset-left))] md:py-16">
         <div className={cn("md:col-start-1 md:row-start-1", title.className)} style={title.style}>
-          <h1 className="text-6xl font-semibold tracking-tight md:text-7xl">Courtly</h1>
+          <h1 className="flex items-center gap-[0.14em] text-6xl font-semibold tracking-tight md:text-7xl">
+            <PinMark className="h-[0.95em] w-auto" />
+            Courtly
+          </h1>
           <p className="mt-2 text-lg text-white/80 md:text-xl">Pickup basketball, without the guesswork.</p>
         </div>
         {/* Phones read top to bottom, so the sign-in panel comes right after the title; wide screens put it in its own column. */}
