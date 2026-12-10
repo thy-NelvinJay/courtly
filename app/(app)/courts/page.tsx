@@ -79,6 +79,9 @@ function HereNowSummary({ count, named }: { count: number; named: Player[] }) {
   );
 }
 
+/** On now or starting within 12 hours; worked out on the server so the map needs no clock. */
+const isSoon = (startsAt: string) => Date.parse(startsAt) - Date.now() < 12 * 3600_000;
+
 const formatDistance = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
 
 async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchParams">) {
@@ -93,7 +96,7 @@ async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchPar
     return (
       <>
         <ViewToggle map />
-        <CourtMap courts={courts} />
+        <CourtMap courts={courts.map((c) => ({ ...c, gameSoon: !!c.nextGame && isSoon(c.nextGame.startsAt) }))} />
       </>
     );
   return (

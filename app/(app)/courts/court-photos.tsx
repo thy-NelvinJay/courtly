@@ -10,7 +10,7 @@ const PER_COURT = 3;
 const HOVER_STEP_MS = 1500;
 
 /** Three photos per Court, picked from its ID so a Court always shows the same ones. */
-function photosOf(courtId: string) {
+export function photosOf(courtId: string) {
   let hash = 0;
   for (const ch of courtId) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
   const start = Math.abs(hash) % PHOTOS;

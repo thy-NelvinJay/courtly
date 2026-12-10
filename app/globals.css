@@ -128,3 +128,9 @@
     @apply font-sans;
   }
 }
+/* The map's Court preview supplies its own card; drop MapLibre's popup padding. */
+.court-preview .maplibregl-popup-content {
+  padding: 0;
+  border-radius: var(--radius-lg, 0.5rem);
+  overflow: hidden;
+}
