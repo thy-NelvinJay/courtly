@@ -128,6 +128,11 @@
     @apply font-sans;
   }
 }
+/* The map's Court preview sits above every pin (pins with Players are raised, see court-map.tsx). */
+.court-preview {
+  z-index: 10;
+}
+
 /* The map's Court preview supplies its own card; drop MapLibre's popup padding. */
 .court-preview .maplibregl-popup-content {
   padding: 0;
