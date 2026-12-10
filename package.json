@@ -17,6 +17,7 @@
     "cn": "^0.5.2",
     "lucide-react": "^1.88.0",
     "maplibre-gl": "^6.21.0",
+    "motion": "^15.0.2",
     "next": "16.5.0",
     "node-appwrite": "^32.6.0",
     "react": "19.3.1",

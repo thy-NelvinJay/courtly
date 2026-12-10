@@ -1,4 +1,4 @@
-import { EyeOff, Map as MapIcon, MapPin, Megaphone, Pencil, Repeat, RotateCcw, UserPlus } from "lucide-react";
+import { EyeOff, MapPin, Pencil } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,21 +9,11 @@ import { courtly } from "@/lib/courtly";
 import { cn } from "@/lib/utils";
 import { setHideCheckIns } from "@/app/actions";
 import { SubmitButton } from "@/app/submit-button";
+import { AchievementTile } from "./achievement-tile";
 import { ActivityList } from "./activity-list";
 import { photosOf } from "./courts/photos";
-import { LocalDate } from "./local-time";
 import { PhotoUpload } from "./profile/photo-upload";
 import { ProfileForm } from "./profile/profile-form";
-
-/** Each Achievement's badge icon, by catalogue key. */
-const ICONS: Record<string, typeof MapPin> = {
-  "first-bucket": MapPin,
-  regular: Repeat,
-  "court-hopper": MapIcon,
-  "next-up": UserPlus,
-  "run-it-back": RotateCcw,
-  "shot-caller": Megaphone,
-};
 
 /** Earned first, in catalogue order, then the rest closest to done first. */
 const byEarnedThenClosest = (a: AchievementProgress, b: AchievementProgress) =>
@@ -104,51 +94,6 @@ export async function PlayerProfile({ viewer, playerId }: { viewer: Viewer; play
       <h2 className="mt-6 mb-1 font-semibold">Recent Activity</h2>
       <ActivityList first={activity} playerId={playerId} preview={5} />
     </>
-  );
-}
-
-function AchievementTile({ achievement: a }: { achievement: AchievementProgress }) {
-  const Icon = ICONS[a.key] ?? MapPin;
-  const oneMore = !a.earnedAt && a.target > 1 && a.target - a.count === 1;
-  return (
-    <li
-      className={cn(
-        "flex flex-col items-center gap-1.5 rounded-lg p-3 text-center",
-        a.earnedAt ? "bg-amber-50 ring-1 ring-amber-200" : "bg-muted/60",
-      )}
-    >
-      <span
-        className={cn(
-          "flex size-10 items-center justify-center rounded-full",
-          a.earnedAt ? "bg-amber-500 text-white" : "bg-foreground/10 text-muted-foreground",
-        )}
-      >
-        <Icon className="size-5" aria-hidden />
-      </span>
-      <p className={cn("text-sm leading-tight font-medium", !a.earnedAt && "text-muted-foreground")}>{a.name}</p>
-      <p className="text-xs leading-tight text-muted-foreground">{a.description}</p>
-      {a.earnedAt ? (
-        <p className="mt-auto text-xs font-medium text-amber-700">
-          Earned <LocalDate at={a.earnedAt} />
-        </p>
-      ) : (
-        <div className="mt-auto w-full space-y-1">
-          <div
-            role="progressbar"
-            aria-label={`${a.name} progress`}
-            aria-valuemin={0}
-            aria-valuemax={a.target}
-            aria-valuenow={a.count}
-            className="h-1.5 overflow-hidden rounded-full bg-foreground/10"
-          >
-            <div className="h-full rounded-full bg-amber-500" style={{ width: `${(a.count / a.target) * 100}%` }} />
-          </div>
-          <p className={cn("text-xs tabular-nums", oneMore ? "font-medium text-amber-700" : "text-muted-foreground")}>
-            {oneMore ? "1 more!" : a.progress}
-          </p>
-        </div>
-      )}
-    </li>
   );
 }
 
