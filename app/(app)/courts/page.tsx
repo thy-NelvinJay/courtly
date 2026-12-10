@@ -79,6 +79,10 @@ function HereNowSummary({ count, named }: { count: number; named: Player[] }) {
   );
 }
 
+/** A location only if it's real coordinates (the cookie can be "off" or garbled). */
+const onEarthOrNull = (l?: { lat: number; lng: number }) =>
+  l && Math.abs(l.lat) <= 90 && Math.abs(l.lng) <= 180 ? l : null;
+
 /** On now or starting within 12 hours; worked out on the server so the map needs no clock. */
 const isSoon = (startsAt: string) => Date.parse(startsAt) - Date.now() < 12 * 3600_000;
 
@@ -96,7 +100,11 @@ async function CourtList({ searchParams }: Pick<PageProps<"/courts">, "searchPar
     return (
       <>
         <ViewToggle map />
-        <CourtMap courts={courts.map((c) => ({ ...c, gameSoon: !!c.nextGame && isSoon(c.nextGame.startsAt) }))} />
+        <CourtMap
+          courts={courts.map((c) => ({ ...c, gameSoon: !!c.nextGame && isSoon(c.nextGame.startsAt) }))}
+          // The Demo Player stands at the demo Court, listed first at 0 m; others at their device location, if known.
+          me={usesDeviceLocation ? onEarthOrNull(fromLocationCookie(locationCookie)) : courts[0] && { lat: courts[0].lat, lng: courts[0].lng }}
+        />
       </>
     );
   return (
