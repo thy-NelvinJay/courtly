@@ -16,9 +16,10 @@ export function CourtMap({ courts }: { courts: Pick<Court, "id" | "name" | "lat"
   const lngs = courts.map((c) => c.lng);
   const lats = courts.map((c) => c.lat);
   return (
-    <div className="h-[70dvh] overflow-hidden rounded-lg border">
+    <div className="overflow-hidden rounded-lg border">
       <Map
         mapLib={mapLib}
+        style={{ height: "70dvh" }}
         mapStyle="https://tiles.openfreemap.org/styles/liberty"
         initialViewState={{
           bounds: [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)],

@@ -4,12 +4,12 @@
 
 **Blocked by:** 18
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] `react-map-gl/maplibre` + `maplibre-gl` 6 with `setWorkerUrl(new URL(...))`
 - [x] OpenFreeMap `https://tiles.openfreemap.org/styles/liberty` style, attribution visible
 - [x] List stays the default view
-- [ ] Street tiles confirmed rendering in a real browser at phone width
+- [x] Street tiles confirmed rendering in a real browser at phone width
 
 ## Comments
 
@@ -17,4 +17,6 @@
 
 - `CourtMap` (client component, `app/(app)/courts/court-map.tsx`): `react-map-gl/maplibre` 8.1 with `maplibre-gl` 6.21, loaded lazily through the `mapLib` prop with `setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url))`. `next build` emits the worker as a hashed asset. The view fits every Court, with a zoom cap for a single Court. A pin is a link to the Court page, labelled with the Court's name.
 - Toggle: "List" and "Map" links at the top of the Courts tab; the Map view is `/courts?view=map`, so the list stays the default and the choice survives a reload. The map shows pins only, not here-now counts or Pickup Games.
-- Not checked: tiles rendering in a real browser (no browser in the agent session). That is the hand-check.
+- Hand-check found the map container collapsed to zero height; the map now gets its 70dvh height inline.
+
+2026-12-10: hand-check passed. Resolved.
