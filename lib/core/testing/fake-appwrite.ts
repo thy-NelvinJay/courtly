@@ -174,6 +174,12 @@ export function createFakeAppwrite() {
       for (const r of rows) rowsOf(tableId).delete(r.$id);
       return { total: rows.length, rows: structuredClone(rows) };
     },
+    async updateRows({ tableId, data, queries = [] }) {
+      guard();
+      const selected = select(tableId, queries, Infinity); // live: no queries at all updates every row
+      const rows = selected.rows.slice(0, selected.limit).map((r) => write(tableId, r.$id, data, r));
+      return { total: rows.length, rows };
+    },
     async upsertRow({ tableId, rowId, data = {} }) {
       guard();
       return write(tableId, rowId, data, rowsOf(tableId).get(rowId));

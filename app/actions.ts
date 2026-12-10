@@ -86,6 +86,13 @@ export async function updateProfile(_previous: ProfileState, form: FormData): Pr
   return result;
 }
 
+/** Hides the Player's Check-ins from other Players (`hide` true) or shows them again. */
+export async function setHideCheckIns(hide: boolean) {
+  const viewer = await requireViewer();
+  await courtly((c) => c.setHideCheckIns(viewer, hide === true)); // untrusted input: anything else shows them
+  refresh();
+}
+
 /** `photo` is the browser-resized JPEG; core checks it is one. */
 export async function uploadPhoto(form: FormData) {
   const viewer = await requireViewer();

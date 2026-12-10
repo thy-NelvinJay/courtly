@@ -12,6 +12,7 @@ export type Deps = {
     getRow(p: { databaseId: string; tableId: string; rowId: string }): Promise<Models.DefaultRow>;
     createRow(p: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown> }): Promise<Models.DefaultRow>;
     updateRow(p: { databaseId: string; tableId: string; rowId: string; data: Record<string, unknown> }): Promise<Models.DefaultRow>;
+    updateRows(p: { databaseId: string; tableId: string; data: Record<string, unknown>; queries?: string[] }): Promise<Models.RowList<Models.DefaultRow>>;
     createRows(p: { databaseId: string; tableId: string; rows: object[] }): Promise<Models.RowList<Models.DefaultRow>>;
     deleteRows(p: { databaseId: string; tableId: string; queries?: string[] }): Promise<Models.RowList<Models.DefaultRow>>;
     createTransaction(p?: { ttl?: number }): Promise<Models.Transaction>;
@@ -62,11 +63,15 @@ export type Viewer = { id: string; name: string };
 /** `photoUrl` is null until the Player uploads a profile photo. */
 export type Player = { id: string; displayName: string; photoUrl: string | null };
 
-/** What a Player says about themselves; position and skill are null until they set them. */
+/**
+ * What a Player says about themselves; position and skill are null until they set them.
+ * `hideCheckIns` is their choice to hide their Check-ins from other Players.
+ */
 export type Profile = Player & {
   position: Position | null;
   skill: SkillLevel | null;
   homeCourt: Pick<Court, "id" | "name"> | null;
+  hideCheckIns: boolean;
 };
 
 /** A profile edit form's input; an empty or missing position, skill or home Court clears it. */
@@ -980,6 +985,7 @@ export function createCore(deps: Deps) {
         position: row.position ?? null,
         skill: row.skill ?? null,
         homeCourt: court && { id: court.id, name: court.name },
+        hideCheckIns: row.hideCheckIns,
         achievements,
         activity,
       };
@@ -1002,6 +1008,25 @@ export function createCore(deps: Deps) {
         data: { displayName, position, skill, homeCourtId },
       });
       return { ok: true };
+    },
+
+    /**
+     * Hides the Player's Check-ins, past and future, from other Players, or shows them again. The flag
+     * goes first so a Check-in made meanwhile copies the new value; a failure part-way is put right by
+     * toggling again.
+     */
+    async setHideCheckIns(viewer: Viewer, hide: boolean): Promise<void> {
+      await tablesDB.updateRow({ databaseId: DB, tableId: "players", rowId: viewer.id, data: { hideCheckIns: hide } });
+      // 100 per request (Appwrite Free's bulk limit); updated rows stop matching, so each request takes the next ones.
+      for (;;) {
+        const { total } = await tablesDB.updateRows({
+          databaseId: DB,
+          tableId: "checkIns",
+          data: { hidden: hide },
+          queries: [Query.equal("playerId", viewer.id), Query.equal("hidden", !hide), Query.limit(100)],
+        });
+        if (total < 100) return;
+      }
     },
 
     /** Sets the Player's profile photo and deletes the one it replaces. */

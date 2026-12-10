@@ -4,6 +4,8 @@ import { Avatar } from "@/components/avatar";
 import type { Viewer } from "@/lib/core";
 import { courtly } from "@/lib/courtly";
 import { cn } from "@/lib/utils";
+import { setHideCheckIns } from "@/app/actions";
+import { SubmitButton } from "@/app/submit-button";
 import { ActivityList } from "./activity-list";
 import { LocalTime } from "./local-time";
 import { PhotoUpload } from "./profile/photo-upload";
@@ -41,6 +43,16 @@ export async function PlayerProfile({ viewer, playerId }: { viewer: Viewer; play
           <summary className="cursor-pointer text-sm font-medium">Edit profile</summary>
           <PhotoUpload hasPhoto={!!profile.photoUrl} />
           <ProfileForm profile={about} courts={courts} />
+          <form action={setHideCheckIns.bind(null, !profile.hideCheckIns)} className="mt-6 space-y-2">
+            <p className="text-sm text-muted-foreground">
+              {profile.hideCheckIns
+                ? "Your Check-ins are hidden. Other Players see you only as “hidden” on Court pages."
+                : "Other Players see your Check-ins in the feed, on your profile and on Court pages."}
+            </p>
+            <SubmitButton variant="outline" pendingLabel="Saving…">
+              {profile.hideCheckIns ? "Show my Check-ins" : "Hide my Check-ins"}
+            </SubmitButton>
+          </form>
         </details>
       )}
       <h2 className="mt-6 mb-1 font-semibold">Achievements</h2>

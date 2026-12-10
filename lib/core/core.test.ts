@@ -129,17 +129,6 @@ async function hereNow(core: Awaited<ReturnType<typeof checkInSetup>>["core"], a
   );
 }
 
-/** Turns on a Player's hide-my-Check-ins flag. */
-async function hideCheckIns(appwrite: ReturnType<typeof createFakeAppwrite>, playerId: string) {
-  // shortcut: sets the flag through the fake, switch to core's hide toggle once ticket 24 lands.
-  await appwrite.deps.tablesDB.updateRow({
-    databaseId: "courtly",
-    tableId: "players",
-    rowId: playerId,
-    data: { hideCheckIns: true },
-  });
-}
-
 describe("Check-ins", () => {
   it("shows a Player who Checks in as here now, with Check out at their Court", async () => {
     const { core } = await checkInSetup();
@@ -254,8 +243,8 @@ describe("Check-ins", () => {
   });
 
   it("counts a Player hiding their Check-ins as here now without showing them to others", async () => {
-    const { appwrite, core } = await checkInSetup();
-    await hideCheckIns(appwrite, ben.id);
+    const { core } = await checkInSetup();
+    await core.setHideCheckIns(ben, true);
     await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
     await core.checkIn(ben, "usls-coliseum", atUsls, NOW);
 
@@ -274,11 +263,11 @@ describe("Check-ins", () => {
 
 describe("Court page", () => {
   it("names who's here now, counting Players who hide their Check-ins without naming them", async () => {
-    const { appwrite, core } = await checkInSetup();
+    const { core } = await checkInSetup();
     const cy = { id: "player-3", name: "Cy" };
     await core.ensurePlayer({ $id: cy.id, name: "Cy Lim", email: "cy@example.com" });
-    await hideCheckIns(appwrite, ben.id);
-    await hideCheckIns(appwrite, cy.id);
+    await core.setHideCheckIns(ben, true);
+    await core.setHideCheckIns(cy, true);
     await core.checkIn(viewer, "usls-coliseum", atUsls, NOW);
     await core.checkIn(ben, "usls-coliseum", atUsls, NOW);
     await core.checkIn(cy, "usls-coliseum", atUsls, NOW);
@@ -637,8 +626,8 @@ describe("Activity feed", () => {
     expect(new Set([...first.activities, ...second.activities].map((a) => a.id)).size).toBe(21);
   });
   it("shows a hidden Check-in only to the Player who made it, in the feed and on their profile", async () => {
-    const { appwrite, core } = await checkInSetup();
-    await hideCheckIns(appwrite, ben.id);
+    const { core } = await checkInSetup();
+    await core.setHideCheckIns(ben, true);
     await checkInAtAlijis(core, ben);
     await core.joinGame(ben, await hostGame(core), NOW);
 
@@ -683,6 +672,56 @@ describe("Activity feed", () => {
       "Ana Cruz earned First Bucket",
       "Ana Cruz check-in USLS Coliseum",
     ]);
+  });
+  it("hides a Player's earlier Check-ins from others once they turn hiding on, and shows them again once they turn it off", async () => {
+    const { core } = await checkInSetup();
+    await core.checkIn(ben, "alijis-covered-court", { lat: 10.63671, lng: 122.95036, accuracy: 15 }, new Date(NOW.getTime() - 30 * 60_000));
+    await core.checkIn(ben, "usls-coliseum", atUsls, NOW); // here now
+    /** Ben's Check-ins as `as` sees them: in the feed, on Ben's profile and at USLS Coliseum. */
+    const seenBy = async (as: typeof viewer) => {
+      const { court } = (await core.courtPage(as, "usls-coliseum", NOW))!;
+      return {
+        feed: lines(await core.feedPage(as)),
+        profile: lines(await core.playerActivity(as, ben.id)),
+        court: { named: court.named.map((p) => p.displayName), hereNow: court.hereNow, hiddenCount: court.hiddenCount },
+      };
+    };
+    const shown = {
+      feed: ["Ben Reyes check-in USLS Coliseum", "Ben Reyes earned First Bucket", "Ben Reyes check-in Alijis Covered Court"],
+      profile: ["Ben Reyes check-in USLS Coliseum", "Ben Reyes earned First Bucket", "Ben Reyes check-in Alijis Covered Court"],
+      court: { named: ["Ben Reyes"], hereNow: 1, hiddenCount: 0 },
+    };
+
+    await core.setHideCheckIns(ben, true);
+
+    expect((await core.profile(ben, ben.id))?.hideCheckIns).toBe(true);
+    expect(await seenBy(viewer)).toEqual({
+      feed: ["Ben Reyes earned First Bucket"], // Achievement Activity stays
+      profile: ["Ben Reyes earned First Bucket"],
+      court: { named: [], hereNow: 1, hiddenCount: 1 },
+    });
+    expect(await seenBy(ben)).toEqual(shown);
+
+    await core.setHideCheckIns(ben, false);
+
+    expect((await core.profile(ben, ben.id))?.hideCheckIns).toBe(false);
+    expect(await seenBy(viewer)).toEqual(shown);
+    expect(await seenBy(ben)).toEqual(shown);
+  });
+  it("hides and shows every one of a Player's Check-ins, past the 100 a bulk update takes", async () => {
+    const { appwrite, core } = await checkInSetup();
+    const ended = new Date(NOW.getTime() - 3600_000).toISOString();
+    await appwrite.deps.tablesDB.createRows({
+      databaseId: "courtly",
+      tableId: "checkIns",
+      rows: Array.from({ length: 101 }, (_, i) => ({ $id: `c${i}`, playerId: ben.id, courtId: "usls-coliseum", endsAt: ended, hidden: false })),
+    });
+
+    await core.setHideCheckIns(ben, true);
+    expect(await core.playerActivity(viewer, ben.id)).toEqual({ activities: [], nextCursor: null });
+
+    await core.setHideCheckIns(ben, false);
+    expect(await core.playerActivity(viewer, ben.id)).toMatchObject({ activities: Array(20).fill({ kind: "check-in" }), nextCursor: expect.any(String) });
   });
   it("badges a cancelled Pickup Game's Activity, and drops a Join when the Player leaves", async () => {
     const { core } = await checkInSetup();
@@ -826,8 +865,8 @@ describe("Achievements", () => {
     expect(earned(await core.joinGame(ben, ids[0], NOW))).toEqual(["first-bucket", "next-up"]);
   });
   it("shows each Achievement earned in the feed and the Player's Activity, even one from a hidden Check-in", async () => {
-    const { appwrite, core } = await setup();
-    await hideCheckIns(appwrite, ben.id);
+    const { core } = await setup();
+    await core.setHideCheckIns(ben, true);
     await checkInAt(core, "usls-coliseum", NOW, ben);
     const achievementsIn = (page: ActivityPage) =>
       page.activities.map((a) => (a.kind === "achievement" ? `${a.player.displayName} earned ${a.achievement.name}` : a.kind));
@@ -1161,6 +1200,7 @@ describe("Demo Player reset", () => {
     position: null,
     skill: null,
     homeCourt: null,
+    hideCheckIns: false,
     achievements: [
       "first-bucket earned",
       "regular 9/10 Check-ins",
@@ -1197,7 +1237,7 @@ describe("Demo Player reset", () => {
     await core.updateProfile(demo, { displayName: "Messy", position: "center", skill: "advanced", homeCourtId: "usls-coliseum" });
     await core.replacePhoto(demo, jpeg());
     const photoUrl = (await core.profile(demo, demo.id))!.photoUrl!;
-    await hideCheckIns(appwrite, demo.id);
+    await core.setHideCheckIns(demo, true);
     expect(earned(await core.checkIn(demo, nearby.id, undefined, NOW))).toEqual(["regular", "court-hopper"]);
     expect(earned(await core.createGame(demo, game, NOW))).toEqual(["shot-caller"]);
     const games = await allGames(core, demo, NOW);
