@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Avatar } from "@/components/avatar";
+import { buttonVariants } from "@/components/ui/button";
 import { courtly, requireViewer } from "@/lib/courtly";
 import { CheckIn } from "../check-in";
 import { courtFacts } from "../court-facts";
@@ -15,16 +16,30 @@ import { CreateGameForm } from "./create-game-form";
 export default function CourtPage({ params }: { params: Promise<{ courtId: string }> }) {
   return (
     <>
-      <Link href="/courts" className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground">
+      <Link href="/courts" className="-mx-2 mb-1 inline-flex items-center gap-1 rounded-md px-2 py-2 text-sm text-muted-foreground">
         <ChevronLeft className="size-4" aria-hidden />
         Courts
       </Link>
-      <Suspense fallback={<p className="text-muted-foreground">Loading Court…</p>}>
+      <Suspense fallback={<CourtSkeleton />}>
         {params.then(({ courtId }) => (
           <CourtDetail courtId={courtId} />
         ))}
       </Suspense>
     </>
+  );
+}
+
+/** Placeholder shaped like the page: name, address, here now, one Pickup Game. */
+function CourtSkeleton() {
+  return (
+    <div aria-label="Loading Court" className="space-y-2">
+      <div className="h-7 w-2/3 animate-pulse rounded bg-muted" />
+      <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
+      <div className="h-4 w-1/3 animate-pulse rounded bg-muted" />
+      <div className="mt-6 h-5 w-24 animate-pulse rounded bg-muted" />
+      <div className="h-7 w-40 animate-pulse rounded bg-muted" />
+      <div className="mt-6 h-28 animate-pulse rounded-lg bg-muted" />
+    </div>
   );
 }
 
@@ -69,6 +84,7 @@ async function CourtDetail({ courtId }: { courtId: string }) {
 
       <section className="mt-6">
         <h2 className="mb-2 font-semibold">{court.hereNow} here now</h2>
+        {court.hereNow === 0 && <p className="text-sm text-muted-foreground">Nobody here yet.</p>}
         <ul className="space-y-2">
           {court.named.map((p) => (
             <li key={p.id} className="flex items-center gap-2">
@@ -88,7 +104,7 @@ async function CourtDetail({ courtId }: { courtId: string }) {
         {games.length === 0 && <p className="text-sm text-muted-foreground">No Pickup Games coming up.</p>}
         <ul className="space-y-3">
           {games.map((g) => (
-            <li key={g.id} className={cn("rounded-lg border p-3", g.joined && !g.cancelled && "border-primary/40 bg-primary/5")}>
+            <li key={g.id} className={cn("rounded-lg border p-3", g.cancelled ? "opacity-60" : g.joined && "border-primary/40 bg-primary/5")}>
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-medium">
@@ -96,7 +112,12 @@ async function CourtDetail({ courtId }: { courtId: string }) {
                     {g.cancelled ? (
                       <span className="ml-2 text-sm text-destructive">Cancelled</span>
                     ) : (
-                      g.state === "on-now" && <span className="ml-2 text-sm text-primary">On now</span>
+                      g.state === "on-now" && (
+                        <span className="ml-2 inline-flex items-center gap-1.5 text-sm font-normal">
+                          <span aria-hidden className="size-2 rounded-full bg-green-500" />
+                          On now
+                        </span>
+                      )
                     )}
                   </p>
                   <p className="text-sm text-muted-foreground">
@@ -122,7 +143,9 @@ async function CourtDetail({ courtId }: { courtId: string }) {
           ))}
         </ul>
         <details className="mt-3">
-          <summary className="cursor-pointer text-sm font-medium">Create a Pickup Game</summary>
+          <summary className={cn(buttonVariants({ variant: "outline" }), "h-10 w-full cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>
+            + Create a Pickup Game
+          </summary>
           <CreateGameForm
             courtId={court.id}
             timeZone={court.timeZone}
