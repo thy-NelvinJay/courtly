@@ -5,6 +5,7 @@ import { CalendarClock } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { preconnect, preload } from "react-dom";
 import { Map, type MapRef, Marker, NavigationControl, Popup } from "react-map-gl/maplibre";
 import { buttonVariants } from "@/components/ui/button";
 import type { Location, NearbyCourt } from "@/lib/core";
@@ -18,6 +19,11 @@ const mapLib = import("maplibre-gl").then((m) => {
   m.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
   return m;
 });
+
+const TILES = "https://tiles.openfreemap.org";
+const MAP_STYLE = `${TILES}/styles/positron`;
+// The style's label fonts; MapLibre only requests them once tiles are parsed.
+const MAP_FILES = [MAP_STYLE, `${TILES}/fonts/Noto%20Sans%20Regular/0-255.pbf`, `${TILES}/fonts/Noto%20Sans%20Italic/0-255.pbf`];
 
 /** A Court on the map; `gameSoon` is a Pickup Game on now or within 12 hours. */
 type MapCourt = Pick<NearbyCourt, "id" | "name" | "lat" | "lng" | "timeZone" | "hereNow" | "checkedIn" | "distance" | "nextGame"> & {
@@ -33,6 +39,9 @@ const pinColour = (c: MapCourt) => (c.hereNow > 0 ? "bg-green-600" : c.gameSoon 
  * On wide screens a list sits beside the map, each row linked to its pin. `me` is the viewer's location.
  */
 export function CourtMap({ courts, me }: { courts: MapCourt[]; me: Location | null }) {
+  // MapLibre asks for these one after another, after hydration; hinting them in the HTML overlaps the waits.
+  preconnect(TILES, { crossOrigin: "anonymous" });
+  for (const href of MAP_FILES) preload(href, { as: "fetch", crossOrigin: "anonymous" });
   const map = useRef<MapRef>(null);
   const rows = useRef(new globalThis.Map<string, HTMLLIElement>());
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -94,7 +103,7 @@ export function CourtMap({ courts, me }: { courts: MapCourt[]; me: Location | nu
         ref={map}
         mapLib={mapLib}
         style={{ height: "70dvh" }}
-        mapStyle="https://tiles.openfreemap.org/styles/positron"
+        mapStyle={MAP_STYLE}
         initialViewState={{
           bounds: [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)],
           fitBoundsOptions: { padding: 48, maxZoom: 15 }, // one Court is a zero-size box
