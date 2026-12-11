@@ -37,6 +37,10 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 
 <!-- END:nextjs-agent-feedback -->
 
+## Design
+
+Before building or changing UI, read DESIGN.md.
+
 ## Agent skills
 
 ### Issue tracker
