@@ -1270,6 +1270,19 @@ describe("Demo Player reset", () => {
     expect(earned(await core.createGame(demo, game, then))).toEqual(["shot-caller"]);
   });
 
+  it("leaves spots alone, without a transaction, when the last demo visitor joined and left nothing", async () => {
+    const { appwrite, core } = await worldSetup();
+    await core.startDemo(NOW);
+    let transactions = 0;
+    const { createTransaction } = appwrite.deps.tablesDB;
+    appwrite.deps.tablesDB.createTransaction = (...args) => (transactions++, createTransaction(...args));
+
+    await core.startDemo(later(10 * 60_000));
+
+    expect(transactions).toBe(0);
+    expect(await demoState(core)).toEqual(START);
+  });
+
   it("logs a failed reset and still signs the visitor in", async () => {
     const { appwrite, core } = await worldSetup();
     await core.startDemo(NOW);

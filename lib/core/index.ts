@@ -538,20 +538,31 @@ export function createCore(deps: Deps) {
       }
       // Their Joins on other Pickup Games go too, giving the spots back.
       // shortcut: gives back spots for the first 100 Joins only, page through them if a visitor ever has more.
-      const { rows: joins } = await tablesDB.listRows({ databaseId: DB, tableId: "joins", queries: [Query.equal("playerId", me), Query.limit(100)] });
-      await deleteAll("joins", Query.equal("playerId", me));
-      await stepSpots(joins.map((j) => j.gameId), "decrement");
-      await deleteAll("checkIns", Query.equal("playerId", me));
-      await deleteAll("achievements", Query.equal("playerId", me));
+      const [{ rows: joins }, games] = await Promise.all([
+        tablesDB.listRows({ databaseId: DB, tableId: "joins", queries: [Query.equal("playerId", me), Query.limit(100)] }),
+        rowsByIds("games", WORLD.demo.joins),
+      ]);
+      const rows = demoRows(now, games);
+      // A spot moves only where the Join comes or goes; usually none do, which saves two transactions.
+      const was = new Set(joins.map((j) => j.gameId));
+      const will = new Set(rows.joins.map((j) => j.gameId));
+      const refill = async (tableId: keyof typeof rows) => {
+        await deleteAll(tableId, Query.equal("playerId", me));
+        if (rows[tableId].length) await tablesDB.createRows({ databaseId: DB, tableId, rows: rows[tableId] });
+      };
       const at = { databaseId: DB, tableId: "players", rowId: me };
-      const { photoFileId } = await tablesDB.getRow(at);
-      await tablesDB.updateRow({ ...at, data: DEMO_PROFILE });
-      if (photoFileId) await deletePhoto(photoFileId);
-
-      const rows = demoRows(now, await rowsByIds("games", WORLD.demo.joins));
-      for (const [tableId, list] of Object.entries(rows))
-        if (list.length) await tablesDB.createRows({ databaseId: DB, tableId, rows: list });
-      await stepSpots(rows.joins.map((j) => j.gameId), "increment");
+      // Each step touches different rows, so they run together: every call is a round trip to Appwrite.
+      await Promise.all([
+        refill("joins"),
+        refill("checkIns"),
+        refill("achievements"),
+        stepSpots([...was].filter((id) => !will.has(id)), "decrement"),
+        stepSpots([...will].filter((id) => !was.has(id)), "increment"),
+        tablesDB.getRow(at).then(async ({ photoFileId }) => {
+          await tablesDB.updateRow({ ...at, data: DEMO_PROFILE });
+          if (photoFileId) await deletePhoto(photoFileId);
+        }),
+      ]);
     } catch (e) {
       deps.log("Demo Player reset failed", e);
     }
@@ -865,10 +876,11 @@ export function createCore(deps: Deps) {
 
     /** Signs a visitor in as the shared Demo Player, signing out earlier demo visitors. */
     async startDemo(now: Date): Promise<Session> {
-      await refreshWorldIfStale(now);
-      await resetDemoPlayer(now);
-      await users.deleteSessions({ userId: DEMO_PLAYER_ID });
-      const { secret, expire } = await users.createSession({ userId: DEMO_PLAYER_ID });
+      // The session doesn't wait on the reset: they touch different things.
+      const [{ secret, expire }] = await Promise.all([
+        users.deleteSessions({ userId: DEMO_PLAYER_ID }).then(() => users.createSession({ userId: DEMO_PLAYER_ID })),
+        refreshWorldIfStale(now).then(() => resetDemoPlayer(now)),
+      ]);
       return { secret, expire };
     },
 
